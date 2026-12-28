@@ -399,7 +399,7 @@ def resources(db: Session = Depends(get_db)):
         "jobs_summary": {
             "active": [{"id": j.id, "type": j.job_type, "progress": j.progress_pct, "step": j.current_step} for j in active_rows],
             "queued": [{"id": j.id, "type": j.job_type, "priority": j.priority, "status": j.status} for j in queued_rows],
-            "blocked": [{"id": j.id, "type": j.job_type, "status": j.status, "reason": j.last_error or "Awaiting free quota/provider"} for j in blocked_rows],
+            "blocked": [{"id": j.id, "type": j.job_type, "status": j.status, "reason": j.error_message or j.waiting_reason or "Awaiting free quota/provider"} for j in blocked_rows],
         },
         "quota_usage": [
             {"provider_id": u.provider_id, "usage_date": u.usage_date, "request_count": u.request_count, "error_count": u.error_count, "cooldown_until": u.cooldown_until.isoformat() if u.cooldown_until else None}
@@ -1803,6 +1803,7 @@ def produce_lesson_video(lesson_id: str, db: Session = Depends(get_db)):
             "category": "data_engineering",
             "format_profile": "youtube_long",
             "duration_target_sec": 24,
+            "is_preview": True,
             "animation_mode": "hybrid_de_diagram",
             "code_snippet": lesson.code_snippet,
             "diagram_nodes": (lesson.diagram_spec or {}).get("nodes", []),

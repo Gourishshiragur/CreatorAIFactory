@@ -209,6 +209,75 @@ class CloudVideoAdapter:
                 "error": err[:350],
             }
 
+    def generate_via_wan21_i2v(
+        self,
+        input_image_path: Path,
+        prompt: str,
+        output_mp4: Path,
+        duration_sec: float = 2.0,
+        width: int = 768,
+        height: int = 480,
+        seed: int = 42,
+        negative_prompt: str = CLAYMATION_NEGATIVE_PROMPT,
+    ) -> dict[str, Any]:
+        """Unattended ₹0 Image-to-Video via verified `multimodalart/wan2-1-fast` (`/generate_video`)."""
+        import shutil
+        import time
+
+        if not Path(input_image_path).is_file():
+            return {"ok": False, "status": "failed", "provider": "hf_wan21_fast_i2v", "error": "Input anchor image missing."}
+        cfg = get_settings()
+        hf_token = (os.getenv("HF_TOKEN", "") or cfg.hf_token).strip() or None
+        dur = max(1.0, min(5.0, float(duration_sec)))
+        w = max(256, min(896, (int(width) // 32) * 32))
+        h = max(256, min(896, (int(height) // 32) * 32))
+        try:
+            from gradio_client import Client, handle_file
+
+            t0 = time.time()
+            client = Client("multimodalart/wan2-1-fast", token=hf_token, verbose=False)
+            res = client.predict(
+                input_image=handle_file(str(Path(input_image_path).resolve())),
+                prompt=prompt,
+                height=h,
+                width=w,
+                negative_prompt=negative_prompt or REALISTIC_CINEMATIC_NEGATIVE,
+                duration_seconds=dur,
+                guidance_scale=1.0,
+                steps=4,
+                seed=int(seed),
+                randomize_seed=False,
+                api_name="/generate_video",
+            )
+            vid_entry = res[0] if isinstance(res, (list, tuple)) else res
+            vid_src = vid_entry.get("video") if isinstance(vid_entry, dict) else vid_entry
+            if not vid_src or not Path(vid_src).is_file():
+                return {"ok": False, "status": "failed", "provider": "hf_wan21_fast_i2v", "error": "No video returned by wan2-1-fast."}
+            output_mp4.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(str(vid_src), str(output_mp4))
+            probe = FFmpegService().probe(output_mp4)
+            return {
+                "ok": bool(probe.get("ok") and probe.get("has_video")),
+                "provider": "hf_wan21_fast_i2v",
+                "space_id": "multimodalart/wan2-1-fast",
+                "mode": "image_to_video",
+                "path": str(output_mp4),
+                "size_bytes": output_mp4.stat().st_size,
+                "elapsed_sec": round(time.time() - t0, 1),
+                "ffprobe": probe,
+            }
+        except Exception as exc:
+            err = str(exc)
+            low = err.lower()
+            is_quota = any(k in low for k in ("quota", "exceeded", "429", "no gpu", "zerogpu", "queue is full", "too many requests"))
+            return {
+                "ok": False,
+                "status": "quota_exceeded" if is_quota else "failed",
+                "provider": "hf_wan21_fast_i2v",
+                "space_id": "multimodalart/wan2-1-fast",
+                "error": err[:350],
+            }
+
     def check_endpoint_health(self, endpoint_url: str = "") -> dict[str, Any]:
         url = (endpoint_url or os.getenv("COLAB_VIDEO_API_URL", "")).strip().rstrip("/")
         if not url:
