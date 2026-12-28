@@ -324,3 +324,196 @@ def check_audio_quality(
         "hindi_validation": hi_check,
         "passed": bool(is_audible and not clipping_risk and not too_quiet and (av_sync_delta is None or av_sync_delta <= 0.5)),
     }
+
+
+def build_director_shot_pack(
+    raw_text: str,
+    title: str = "Untitled Story",
+    category: str = "horror",
+    language: str = "hi",
+    clip_duration_sec: float = 8.0,
+    min_total_sec: float = 180.0,
+    camera_preset: str = "slow_dolly_in",
+) -> dict[str, Any]:
+    """Convert any story script/brief into a native-audio lip-sync 8s Director Shot Pack.
+
+    Fixes facial expression, eye-line, and syllable lip-sync gaps by producing:
+    - ONE single speaker/reaction beat per 8s shot (never stretching one silent clip over 30s).
+    - Explicit eye contact, pupil/gaze direction, brow, jaw, and breathing cues.
+    - Locked Character & World Bible repeated verbatim for visual consistency.
+    - Strictly >= min_total_sec (default 180s / 3 min) for cinematic stories.
+    """
+    structured = structure_production_script(
+        raw_text=raw_text,
+        category=category,
+        language=language,
+        default_scene_duration_sec=float(clip_duration_sec),
+    )
+    clip_dur = max(4.0, min(12.0, float(clip_duration_sec)))
+    is_horror = any(k in category.lower() for k in ("horror", "thrill", "ghost", "mystery"))
+    min_shots = max(1, int((float(min_total_sec) + clip_dur - 0.01) // clip_dur))
+
+    # Build a locked Character & World Bible line
+    if is_horror:
+        character_bible = (
+            "PROTAGONIST: 30-year-old Indian man, realistic dusky skin with rain sheen and stubble, "
+            "short wet dark hair, expressive dark brown eyes, dark charcoal coat/jacket. Keep exact same face and outfit in every shot.\n"
+            "SECONDARY PRESENCE: Maintain exact same face, clothing, hair, and age across every appearance (zero redesign between shots)."
+        )
+        lighting_default = "warm tungsten practical light cutting through cold blue-teal night fog, wet reflective surfaces, volumetric mist beams"
+        ambient_default = "natural rain, soft cold wind, faint electrical hum, distant metallic creak (zero background music override)"
+    else:
+        character_bible = (
+            "LEAD CHARACTER: Realistic human proportions, natural skin texture, consistent face, hair, and clothing across every single shot."
+        )
+        lighting_default = "motivated cinematic natural lighting, rich dynamic shadows, shallow depth of field, filmic color grade"
+        ambient_default = "natural location ambience matching the environment, clean speech presence"
+
+    # Collect ordered beats (dialogue + narrator lines grouped by scene_index)
+    beats: list[dict[str, Any]] = []
+    by_scene: dict[int, list[dict[str, Any]]] = {}
+    for n in structured.get("narrator_script", []):
+        by_scene.setdefault(int(n["scene_index"]), []).append({"kind": "narrator", "speaker": "Narrator", "role": "narrator", "text": n["text"], "emotion": n.get("delivery", "suspense")})
+    for d in structured.get("character_dialogue", []):
+        by_scene.setdefault(int(d["scene_index"]), []).append({"kind": "dialogue", "speaker": d.get("speaker", "Character"), "role": d.get("voice_role", "man"), "text": d["text"], "emotion": d.get("emotion", "fearful")})
+
+    for sc_idx in sorted(by_scene.keys()):
+        for item in by_scene[sc_idx]:
+            beats.append({"scene_index": sc_idx, **item})
+
+    # Fallback if text had no clear beats
+    if not beats and (raw_text or "").strip():
+        chunks = [c.strip() for c in re.split(r"\n{2,}|(?<=[।.!?])\s+", raw_text.strip()) if c.strip()]
+        for i, ch in enumerate(chunks[:32], start=1):
+            beats.append({"scene_index": (i - 1) // 3 + 1, "kind": "narrator", "speaker": "Narrator", "role": "narrator", "text": ch, "emotion": "suspense" if is_horror else "natural"})
+
+    # Expand with natural silent reaction/atmosphere beats ONLY if total < min_total_sec (never pad with fake speech)
+    cam_keys = ["slow_dolly_in", "low_angle_static", "subtle_handheld_tracking"]
+    if camera_preset in CINEMATIC_CAMERA_PRESETS:
+        cam_keys.remove(camera_preset)
+        cam_keys.insert(0, camera_preset)
+
+    role_acting = {
+        "narrator": "Lead looks slowly into the fog, dark eyes widening slightly, brows tight, chest rising on a tense slow breath; natural micro-blinks and subtle jaw tension.",
+        "man": "Tight medium close-up. Expressive glistening eyes lock nervously off-screen, brows knit in fear, nostrils flare on an inhale, lips move accurately on every Hindi syllable.",
+        "girl": "Calm unblinking dark eyes lock straight toward the lens, pale still face, subtle head tilt, lips move cleanly and softly with eerie stillness.",
+        "announcer": "Slow atmospheric wide shot of the dim station speaker/clock/foggy platform as steam drifts past warm tungsten light.",
+        "whisper": "Intimate shadowed close-up. Pale cold gaze stays locked without blinking, slight unsettling smile or hollow stare, lips enunciate slowly and clearly.",
+        "supernatural": "Unnervingly still posture in deep rim-lit shadows; eyes glint faintly in dim light, deliberate unhurried breath before speaking.",
+    }
+
+    shots: list[dict[str, Any]] = []
+    t_cursor = 0.0
+    for idx, b in enumerate(beats, start=1):
+        sc_idx = int(b["scene_index"])
+        role = str(b.get("role") or "narrator")
+        cam_key = cam_keys[(idx - 1) % len(cam_keys)]
+        cam_info = CINEMATIC_CAMERA_PRESETS[cam_key]
+        spoken_text = strip_non_spoken_directions(str(b.get("text") or ""))
+        acting_cue = role_acting.get(role, role_acting["man"])
+        is_dialogue = b["kind"] == "dialogue"
+        spoken_label = (
+            f'{b["speaker"]} ({language.upper()} native lip-sync, {b.get("emotion", "tense")}): "{spoken_text}"'
+            if is_dialogue
+            else f'Narrator VO ({language.upper()} deep cinematic baritone, {b.get("emotion", "opening")}): "{spoken_text}"'
+        )
+        prompt_obj = build_cinematic_scene_prompt(
+            subject_action=f"Scene {sc_idx} — {acting_cue}",
+            camera_preset=cam_key,
+            lighting_env=lighting_default,
+            ambient_audio=f"{ambient_default}. Spoken audio: {spoken_label}",
+        )
+        shots.append({
+            "shot_number": idx,
+            "scene_index": sc_idx,
+            "start_sec": round(t_cursor, 1),
+            "end_sec": round(t_cursor + clip_dur, 1),
+            "duration_sec": clip_dur,
+            "kind": b["kind"],
+            "speaker": b["speaker"],
+            "voice_role": role,
+            "emotion": b.get("emotion", "tense"),
+            "camera_preset": cam_key,
+            "camera_label": cam_info["label"],
+            "eye_and_expression_cue": acting_cue,
+            "spoken_line": spoken_text,
+            "lip_sync_required": is_dialogue,
+            "prompt": prompt_obj["prompt"],
+        })
+        t_cursor += clip_dur
+
+    # Ensure strictly >= min_total_sec with silent atmospheric establishing/reaction takes (honestly marked)
+    react_cues = [
+        ("Atmospheric Establishing Hold", "Wide quiet shot establishing the foggy environment; wind and steam drift naturally across wet reflections, slow blinking anticipation."),
+        ("Silent Suspense Reaction", "Tight close-up on the protagonist holding breath, eyes darting anxiously left-to-right scanning dark shadows, slow swallow and subtle tremor."),
+        ("Eerie Shadow Lingering Shot", "Slow dolly-in toward the dimly lit doorway or distant silhouette in heavy mist; faint light flicker, dead stillness before the next beat."),
+    ]
+    while len(shots) < min_shots:
+        idx = len(shots) + 1
+        label, cue = react_cues[(idx - 1) % len(react_cues)]
+        cam_key = cam_keys[(idx - 1) % len(cam_keys)]
+        prompt_obj = build_cinematic_scene_prompt(
+            subject_action=f"{label} — {cue}",
+            camera_preset=cam_key,
+            lighting_env=lighting_default,
+            ambient_audio=f"{ambient_default}. Hold tense silence — no dialogue.",
+        )
+        shots.append({
+            "shot_number": idx,
+            "scene_index": shots[-1]["scene_index"] if shots else 1,
+            "start_sec": round(t_cursor, 1),
+            "end_sec": round(t_cursor + clip_dur, 1),
+            "duration_sec": clip_dur,
+            "kind": "reaction_hold",
+            "speaker": "",
+            "voice_role": "none",
+            "emotion": "suspense",
+            "camera_preset": cam_key,
+            "camera_label": CINEMATIC_CAMERA_PRESETS[cam_key]["label"],
+            "eye_and_expression_cue": cue,
+            "spoken_line": "",
+            "lip_sync_required": False,
+            "prompt": prompt_obj["prompt"],
+        })
+        t_cursor += clip_dur
+
+    total_sec = round(len(shots) * clip_dur, 1)
+    # Build crisp ready-to-copy Markdown pack
+    md_lines = [
+        f"# {title} — Native-Audio Director Shot Pack",
+        f"**Shots:** {len(shots)} × {clip_dur:g}s = **{total_sec:g}s ({int(total_sec // 60)}m {int(total_sec % 60):02d}s)** | **Language:** `{language}` | **Category:** `{category}`",
+        "",
+        "## Locked Character & World Bible (include in every shot)",
+        character_bible,
+        "",
+        "## Global Style & Anti-Cartoon Rules",
+        f"- **Style:** {DEFAULT_CINEMATIC_STYLE}",
+        f"- **Negative:** {DEFAULT_CINEMATIC_NEGATIVE}",
+        "",
+        "---",
+        "",
+    ]
+    for sh in shots:
+        tag = "LIP-SYNC" if sh["lip_sync_required"] else ("VO" if sh["spoken_line"] else "REACTION")
+        md_lines.append(f"### Shot {sh['shot_number']:02d} (`{int(sh['start_sec']//60)}:{int(sh['start_sec']%60):02d}–{int(sh['end_sec']//60)}:{int(sh['end_sec']%60):02d}` | {tag} | {sh['camera_label']})")
+        if sh["spoken_line"]:
+            md_lines.append(f"- **Spoken ({sh['speaker']}):** \"{sh['spoken_line']}\"")
+        md_lines.append(f"- **Eyes & Expression:** {sh['eye_and_expression_cue']}")
+        md_lines.append(f"- **Prompt:**\n```\n{sh['prompt']}\n```")
+        md_lines.append("")
+
+    return {
+        "ok": True,
+        "title": title,
+        "category": category,
+        "language": language,
+        "clip_duration_sec": clip_dur,
+        "min_total_sec": float(min_total_sec),
+        "total_duration_sec": total_sec,
+        "meets_min_duration": total_sec >= float(min_total_sec),
+        "shot_count": len(shots),
+        "lip_sync_shot_count": sum(1 for s in shots if s["lip_sync_required"]),
+        "character_bible": character_bible,
+        "shots": shots,
+        "markdown": "\n".join(md_lines),
+    }

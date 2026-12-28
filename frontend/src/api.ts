@@ -144,6 +144,23 @@ export const api = {
   renderClaymation: (body: { duration_sec?: number; quality_preset?: string; mood?: string }) =>
     req<any>('/animation/render-claymation', { method: 'POST', body: JSON.stringify(body) }),
 
+  buildDirectorPack: (body: { project_id?: string; text?: string; title?: string; category?: string; language?: string; clip_duration_sec?: number; min_total_sec?: number; camera_preset?: string }) =>
+    req<any>('/scripts/director-pack', { method: 'POST', body: JSON.stringify(body) }),
+  importNativeClips: async (projectId: string, files: File[], addAmbientBed = true, minDurationSec = 180) => {
+    const fd = new FormData();
+    files.forEach((f) => fd.append('files', f));
+    fd.append('add_ambient_bed', String(addAmbientBed));
+    fd.append('min_duration_sec', String(minDurationSec));
+    const res = await fetch(`${BASE}/projects/${encodeURIComponent(projectId)}/import-native-clips`, {
+      method: 'POST',
+      body: fd,
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(txt || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
   publishing: () => req<any>('/publishing'),
   youtubeAuthUrl: () => req<any>('/publishing/youtube/auth-url'),
   approvePublish: (id: string, body: any) => req<any>(`/publishing/${id}/approve`, { method: 'POST', body: JSON.stringify(body) }),

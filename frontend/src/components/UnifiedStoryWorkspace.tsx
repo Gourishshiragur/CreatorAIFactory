@@ -95,8 +95,8 @@ export function UnifiedStoryWorkspace({
   const [audience, setAudience] = useState('General Adults / Horror Fans');
   const [formatProfile, setFormatProfile] = useState<'youtube_long' | 'youtube_short' | 'instagram_reel'>('youtube_long');
   const [durationMode, setDurationMode] = useState<'ai_decide' | 'custom_exact'>('ai_decide');
-  const [customDur, setCustomDur] = useState<number>(140);
-  const [minDur, setMinDur] = useState<string>('');
+  const [customDur, setCustomDur] = useState<number>(210);
+  const [minDur, setMinDur] = useState<string>('180');
   const [prefDur, setPrefDur] = useState<string>('');
   const [maxDur, setMaxDur] = useState<string>('');
   const [refImages, setRefImages] = useState<{ name: string; url: string; serverPath?: string }[]>([]);
@@ -130,6 +130,103 @@ export function UnifiedStoryWorkspace({
   const [lastProjectId, setLastProjectId] = useState('');
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
+  const [directorPack, setDirectorPack] = useState<any>(null);
+  const [showDirectorShots, setShowDirectorShots] = useState(false);
+  const [directorBusy, setDirectorBusy] = useState(false);
+  const [mergeBusy, setMergeBusy] = useState(false);
+  const [addAmbientBed, setAddAmbientBed] = useState(true);
+  const [mergeResult, setMergeResult] = useState<any>(null);
+
+  const generateDirectorPack = async () => {
+    setDirectorBusy(true); setErr(''); setNotice('');
+    try {
+      let pid = lastProjectId;
+      const bodyText = (screenplay.trim() || brief.trim());
+      if (!bodyText && !pid) {
+        setErr('Enter a story brief or screenplay first.');
+        return;
+      }
+      if (!pid && title.trim()) {
+        const created = await api.createProject({
+          title: title.trim(),
+          topic: brief.trim() || title.trim(),
+          screenplay_text: screenplay.trim(),
+          category,
+          language,
+          format_profile: formatProfile,
+          duration_target_sec: Math.max(180, Number(minDur) || 180),
+          animation_mode: engine,
+        }).catch(() => null);
+        if (created?.project?.id) {
+          pid = created.project.id;
+          setLastProjectId(pid);
+        }
+      }
+      const pack = await api.buildDirectorPack({
+        project_id: pid || undefined,
+        text: bodyText,
+        title: title.trim() || 'Untitled Story',
+        category,
+        language,
+        clip_duration_sec: 8,
+        min_total_sec: Math.max(180, Number(minDur) || 180),
+      });
+      setDirectorPack(pack);
+      setShowDirectorShots(true);
+      setNotice(`Director Shot Pack ready: ${pack.shot_count} shots × ${pack.clip_duration_sec}s = ${pack.total_duration_sec}s (${pack.lip_sync_shot_count} lip-sync shots).`);
+    } catch (e: any) {
+      setErr(e?.message || 'Failed to build Director Shot Pack.');
+    } finally {
+      setDirectorBusy(false);
+    }
+  };
+
+  const downloadDirectorPack = () => {
+    if (!directorPack?.markdown) return;
+    const blob = new Blob([directorPack.markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(title.trim() || 'story').replace(/[^a-z0-9-_]+/gi, '_').toLowerCase()}_director_pack.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleNativeClipsMerge = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    setMergeBusy(true); setErr(''); setNotice(''); setMergeResult(null);
+    try {
+      let pid = lastProjectId;
+      if (!pid) {
+        const created = await api.createProject({
+          title: title.trim() || 'Native Lip-Sync Video',
+          topic: brief.trim() || title.trim() || 'Imported native-audio clips',
+          screenplay_text: screenplay.trim(),
+          category,
+          language,
+          format_profile: formatProfile,
+          duration_target_sec: Math.max(180, Number(minDur) || 180),
+          animation_mode: engine,
+        });
+        pid = created?.project?.id || '';
+        if (pid) setLastProjectId(pid);
+      }
+      if (!pid) throw new Error('Could not resolve project ID.');
+      const res = await api.importNativeClips(pid, files, addAmbientBed, Math.max(180, Number(minDur) || 180));
+      setMergeResult(res);
+      setNotice(
+        res.meets_min_duration
+          ? `Merged ${res.clip_count} native-audio clips (${res.duration_sec}s) preserving lip-sync! Staged privately in Publishing.`
+          : `Merged ${res.clip_count} clips (${res.duration_sec}s) — shorter than ${res.min_duration_sec}s, saved honestly as preview.`,
+      );
+    } catch (errM: any) {
+      setErr(errM?.message || 'Clip merge failed.');
+    } finally {
+      setMergeBusy(false);
+      e.target.value = '';
+    }
+  };
 
   const aspect = formatProfile === 'youtube_long' ? '16:9' : '9:16';
 
@@ -639,6 +736,65 @@ export function UnifiedStoryWorkspace({
             <strong>Voice Notice:</strong> No verified native Kannada (<code>KN</code>) TTS voice is installed locally yet. Videos will use synchronized music/SFX without pretending English TTS is Kannada dialogue.
           </div>
         )}
+
+        {/* 1-Click Native-Audio Lip-Sync Director Pack & Clip Merge (No Chat Needed) */}
+        <div className="card mt" style={{ background: 'var(--surface-2)', border: '1px solid rgba(56,189,248,0.28)' }}>
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <strong>Native-Audio Lip-Sync &amp; Eye-Expression Pack (No Chat Needed)</strong>
+              <div className="muted" style={{ fontSize: 12 }}>
+                Splits any story into 8s single-speaker ARRI Alexa shots (≥3 min) with eye/expression cues — then merges your downloaded clips while preserving native Hindi lip-sync.
+              </div>
+            </div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn sm" disabled={directorBusy} onClick={generateDirectorPack}>
+                {directorBusy ? 'Building Pack...' : '🎬 Generate 8s Director Pack'}
+              </button>
+              <label className="btn sm primary" style={{ cursor: mergeBusy ? 'not-allowed' : 'pointer', opacity: mergeBusy ? 0.65 : 1 }}>
+                {mergeBusy ? 'Merging Clips...' : '📥 Upload & Merge Native Clips'}
+                <input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mkv" multiple hidden disabled={mergeBusy} onChange={handleNativeClipsMerge} />
+              </label>
+              <label className="row muted" style={{ gap: 4, fontSize: 11.5 }}>
+                <input type="checkbox" checked={addAmbientBed} onChange={(e) => setAddAmbientBed(e.target.checked)} /> Subtle horror ambience
+              </label>
+            </div>
+          </div>
+
+          {directorPack && (
+            <div className="mt" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                <span style={{ fontSize: 12.5 }}>
+                  <strong>{directorPack.shot_count} shots</strong> × {directorPack.clip_duration_sec}s = <strong>{directorPack.total_duration_sec}s</strong> ({directorPack.lip_sync_shot_count} lip-sync)
+                </span>
+                <div className="row" style={{ gap: 6 }}>
+                  <button className="btn sm" onClick={() => { navigator.clipboard?.writeText(directorPack.markdown || ''); setNotice('Copied full Director Shot Pack to clipboard!'); }}>Copy Pack</button>
+                  <button className="btn sm" onClick={downloadDirectorPack}>Download .md</button>
+                  <button className="btn sm" onClick={() => setShowDirectorShots((v) => !v)}>{showDirectorShots ? 'Hide Shots' : 'Show Shots'}</button>
+                </div>
+              </div>
+              {showDirectorShots && (
+                <textarea
+                  className="textarea mt"
+                  readOnly
+                  style={{ minHeight: 190, fontFamily: 'monospace', fontSize: 11.5 }}
+                  value={directorPack.markdown || ''}
+                />
+              )}
+            </div>
+          )}
+
+          {mergeResult?.video_url && (
+            <div className="mt" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+              <video controls src={mergeResult.video_url} style={{ width: '100%', maxHeight: 280, borderRadius: 8, background: '#000' }} />
+              <div className="row mt" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Merged <strong>{mergeResult.clip_count}</strong> clips · <strong>{mergeResult.duration_sec}s</strong> · Role: <code>{mergeResult.asset_role}</code> · Audio QC: <strong>{mergeResult.audio_qc?.passed ? 'PASS' : 'CHECK'}</strong>
+                </span>
+                <button className="btn sm primary" onClick={() => onNavigate('publishing')}>Open in Publishing →</button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Live Production Pipeline Transparency */}
