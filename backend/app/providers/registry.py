@@ -342,7 +342,8 @@ def get_provider_catalog(db: Session | None = None) -> list[ProviderDescriptor]:
         # --- LLM (Verified 2026-12-28: Local Ollama + 8 Verified No-Card Free APIs; Retired/Card-Required Disabled) ---
         ProviderDescriptor("ollama_local", "Ollama (Local CPU Fallback)", "llm", "local_oss", False, False, True, is_provider_enabled("ollama_local"), "available" if ollama_up else "offline", None, "3B models recommended on 16 GiB RAM laptop (llama3.2:3b, qwen2.5:3b). Offline fallback.", "https://ollama.com", "" if ollama_up else f"Ollama server not running: {ollama_err[:80]}", {"models": ollama_models, "default_model": cfg.caif_ollama_default_model, "verified_date": vdate}),
         ProviderDescriptor("gemini_free", "Google Gemini API (Free Tier)", "llm", "limited_free", False, False, True, g_ok and is_provider_enabled("gemini_free"), g_st, 250, "Verified 2026-12-28: No card required. Flash free tier; inputs may improve Google products.", "https://ai.google.dev/gemini-api/docs/rate-limits", g_rsn or ("Add GEMINI_API_KEY securely below" if not g_ok else ""), {"model": cfg.gemini_free_model, "verified_date": vdate}),
-        ProviderDescriptor("gemini_free_tts", "Google AI Studio TTS (gemini-2.5-flash-preview-tts)", "tts", "limited_free", False, False, True, g_ok and is_provider_enabled("gemini_free"), g_st, 100, "No card required free tier. Expressive Hindi horror/story narration with style prompting (Charon/Orus/Aoede/Kore/Fenrir). Auto-falls back to offline Piper on missing key or HTTP 429.", "https://ai.google.dev/gemini-api/docs/speech-generation", g_rsn or ("Add GEMINI_API_KEY securely below (aistudio.google.com/apikey)" if not g_ok else ""), {"model": "gemini-2.5-flash-preview-tts", "verified_date": vdate}),
+        ProviderDescriptor("gemini_free_tts", "Google AI Studio TTS (gemini-3.8-flash-tts)", "tts", "limited_free", False, False, True, g_ok and is_provider_enabled("gemini_free"), g_st, 100, "Verified 2026-12-28: Free tier (no card) via v1beta. Studio-grade expressive speech, inline tags (<sigh>, <short pause>), multi-speaker dialogue, 100+ languages incl. Hindi. Free-tier inputs may improve Google products. Auto-falls back to Piper.", "https://ai.google.dev/gemini-api/docs/speech-generation", g_rsn or ("Add GEMINI_API_KEY securely below (aistudio.google.com/apikey)" if not g_ok else ""), {"model": "gemini-3.8-flash-tts", "api_version": "v1beta", "multi_speaker": True, "verified_date": vdate}),
+        ProviderDescriptor("gemini_free_lite_tts", "Google AI Studio TTS Lite (gemini-3.8-flash-lite-tts)", "tts", "limited_free", False, False, True, g_ok and is_provider_enabled("gemini_free"), g_st, 250, "Verified 2026-12-28: Free tier (no card) via v1beta. Drop-in schema compatible, high-efficiency voice generation. Auto-falls back to Piper.", "https://ai.google.dev/gemini-api/docs/speech-generation", g_rsn or ("Add GEMINI_API_KEY securely below (aistudio.google.com/apikey)" if not g_ok else ""), {"model": "gemini-3.8-flash-lite-tts", "api_version": "v1beta", "verified_date": vdate}),
         ProviderDescriptor("groq_free", "Groq Cloud (Free Plan)", "llm", "limited_free", False, False, True, gr_ok and is_provider_enabled("groq_free"), gr_st, 1000, "Verified 2026-12-28: No card. 30 RPM, 1K RPD, 8K TPM, 200K TPD per org.", "https://console.groq.com/docs/rate-limits", gr_rsn or ("Add GROQ_API_KEY securely below" if not gr_ok else ""), {"model": cfg.groq_free_model, "verified_date": vdate}),
         ProviderDescriptor("openrouter_free", "OpenRouter (openrouter/free & :free ONLY)", "llm", "limited_free", False, False, True, or_ok and is_provider_enabled("openrouter_free"), or_st, 50, "Verified 2026-12-28: No card. 20 RPM, 50 RPD unfunded. Paid models hard-blocked by ZeroCostPolicy.", "https://openrouter.ai/docs/api-reference/limits", or_rsn or ("Add OPENROUTER_API_KEY securely below" if not or_ok else ""), {"model": cfg.openrouter_free_model, "verified_date": vdate}),
         ProviderDescriptor("cloudflare_workers_ai", "Cloudflare Workers AI (Text + FLUX)", "llm", "limited_free", False, False, True, cf_ok and is_provider_enabled("cloudflare_workers_ai"), cf_st, 10000, "Verified 2026-12-28: No card. 10,000 Neurons/day free (resets 00:00 UTC).", "https://developers.cloudflare.com/workers-ai/platform/pricing/", cf_rsn or ("Add Cloudflare ID + Token securely below" if not cf_ok else ""), {"text_model": cfg.cloudflare_text_model, "image_model": cfg.cloudflare_image_model, "verified_date": vdate}),
@@ -363,7 +364,7 @@ def get_provider_catalog(db: Session | None = None) -> list[ProviderDescriptor]:
         ProviderDescriptor("hf_zerogpu_video", "Hugging Face ZeroGPU Video (LTX-Video Distilled, Unattended API)", "video", "limited_free", False, False, True, is_provider_enabled("hf_zerogpu_video"), "available" if is_provider_enabled("hf_zerogpu_video") else "disabled_by_user", 4, "Verified live unattended gradio_client API (T2V/I2V/V2V, ~14s/clip at 768×480). Optional free HF_TOKEN increases daily cap.", "https://huggingface.co/spaces/Lightricks/ltx-video-distilled", "", {"space_id": cfg.hf_video_space_id}),
         ProviderDescriptor("caif_2d_animator", "CAIF Procedural 2D Character Animator", "video", "local_oss", False, False, True, ffmpeg_ok, "available" if ffmpeg_ok else "missing_binary", None, "Frame-by-frame articulated 2D rigs, lip-sync, gestures, parallax, particles, and DE animated diagrams piped to FFmpeg.", "local://backend/app/services/animator_2d.py", "" if ffmpeg_ok else "FFmpeg binary not found on PATH"),
         ProviderDescriptor("blender_3d_local", "Blender 5.x 3D Animation + MPFB2 Human Engine" if bl_ext.get("mpfb2") else "Blender Procedural 3D Animation", "video", "local_oss", False, False, True, bool(blender_path), "available" if blender_path else "missing_binary", None, f"Real bpy 3D rendering (Workbench/Eevee on CPU).{' Installed extensions: ' + bl_ext_label + ' (19k-vertex human anatomy; CGI, not live-action photorealism).' if bl_ext_label else ' Generates procedural 3D rigs, keyframes, lighting, camera orbits.'}", "https://www.blender.org", "" if blender_path else "Blender not installed. Install free via: winget install BlenderFoundation.Blender", {"blender_path": blender_path or "", "mpfb2_installed": bool(bl_ext.get("mpfb2")), "moveset_installed": bool(bl_ext.get("moveset")), "camera_humanizer_installed": bool(bl_ext.get("camera_humanizer")), "extensions": bl_ext.get("all_detected", [])}),
-        ProviderDescriptor("gemini_video_paid", "Gemini Omni / Veo Video Gen", "video", "paid_only_disabled", True, False, False, False, "disabled_paid", 0, "No free tier on Gemini API.", "https://ai.google.dev", "Disabled under ₹0 budget policy (requires billing)."),
+        ProviderDescriptor("gemini_video_paid", "Google Veo 3.1 / Omni Video Gen", "video", "paid_only_disabled", True, False, False, False, "disabled_paid", 0, "Verified 2026-12-28: NO free API tier (~$0.05-$0.60/s incl. native audio; standalone veo-3.1-generate-preview migrating to Omni Flash). Hard-blocked under ₹0 policy.", "https://ai.google.dev", "Disabled under ₹0 budget policy (no free API tier — requires billing).", {"verified_date": vdate}),
         ProviderDescriptor("runway_api", "Runway Developer API", "video", "paid_only_disabled", True, False, False, False, "disabled_paid", 0, "No ongoing free tier; pay-as-you-go credits.", "https://dev.runwayml.com", "Disabled under ₹0 budget policy."),
         ProviderDescriptor("luma_api", "Luma Dream Machine API", "video", "paid_only_disabled", True, False, False, False, "disabled_paid", 0, "No developer free tier.", "https://lumalabs.ai", "Disabled under ₹0 budget policy."),
         ProviderDescriptor("kling_api", "Kling Direct API", "video", "paid_only_disabled", True, False, False, False, "disabled_paid", 0, "No persistent free tier.", "https://klingai.com", "Disabled under ₹0 budget policy."),
@@ -387,10 +388,97 @@ def get_provider_catalog(db: Session | None = None) -> list[ProviderDescriptor]:
         ProviderDescriptor("ffmpeg_procedural_audio", "FFmpeg Procedural Music & SFX Engine", "music", "local_oss", False, False, True, ffmpeg_ok, "available" if ffmpeg_ok else "missing_binary", None, "Synthesizes original ambient music beds, chimes, whooshes, risers, rain, UI pops locally via lavfi.", "https://ffmpeg.org", ""),
         ProviderDescriptor("freesound_api", "Freesound API v2 (SFX)", "sfx", "approval_gated", False, True, False, bool(cfg.freesound_api_key), "available" if cfg.freesound_api_key else "not_configured", 1000, "Free non-commercial API; filter to CC0/CC-BY and store attribution.", "https://freesound.org/docs/api/", "Add FREESOUND_API_KEY in .env (non-commercial API tier)" if not cfg.freesound_api_key else ""),
         ProviderDescriptor("jamendo_api", "Jamendo API v3 (Music)", "music", "approval_gated", False, True, False, bool(cfg.jamendo_client_id), "available" if cfg.jamendo_client_id else "not_configured", 1166, "Non-commercial free tier: 35,000 req/month.", "https://developer.jamendo.com/", "Add JAMENDO_CLIENT_ID in .env (non-commercial API tier)" if not cfg.jamendo_client_id else ""),
-        ProviderDescriptor("suno_udio", "Suno / Udio", "music", "paid_only_disabled", True, False, False, False, "disabled_paid", 0, "No official self-serve free API; free web tier non-commercial.", "N/A", "Disabled under ₹0 budget & official-API policy."),
+        ProviderDescriptor("suno_udio", "Suno (Official API Invite-Only / Free Tier Non-Commercial)", "singing", "disabled_policy", True, True, False, False, "disabled_policy", 0, "Verified 2026-12-28: No self-serve public REST API (platform.suno.com is invite-only beta). Free web tier strictly prohibits commercial use; commercial rights require paid plan (non-retroactive). Official MCP (api.suno.com/mcp) uses consumer plan credits. Unofficial wrapper APIs banned.", "https://platform.suno.com", "Disabled: no permitted free self-serve API; free-tier tracks are non-commercial only.", {"verified_date": vdate}),
         # --- Trends & Publishing ---
         ProviderDescriptor("wikimedia_pageviews", "Wikimedia Pageviews API", "trends", "free", False, False, True, True, "available", 2000, "Public free API (requires descriptive User-Agent header).", "https://wikimedia.org/api/rest_v1/", ""),
         ProviderDescriptor("gdelt_doc_api", "GDELT DOC 2.0 API", "trends", "free", False, False, True, True, "available", 1000, "Free global news velocity API (~1 req/5s pacing).", "https://gdeltproject.org", ""),
         ProviderDescriptor("youtube_data_v3", "YouTube Data API v3 (Trends + Publishing)", "publishing", "limited_free", False, True, True, bool(cfg.youtube_api_key or cfg.youtube_client_id), "available" if (cfg.youtube_client_id and cfg.youtube_client_secret) else ("read_only" if cfg.youtube_api_key else "not_configured"), 100, "100 videos.insert/day bucket, 100 search.list/day bucket, 10,000 general units/day. Default private uploads.", "https://developers.google.com/youtube/v3", "Add YOUTUBE_CLIENT_ID/SECRET (or YOUTUBE_API_KEY for trends)" if not (cfg.youtube_api_key or cfg.youtube_client_id) else ""),
         ProviderDescriptor("instagram_graph_api", "Instagram Graph API (Official)", "publishing", "approval_gated", False, True, True, bool(cfg.instagram_app_id and cfg.instagram_app_secret), "available" if (cfg.instagram_app_id and cfg.instagram_public_media_base_url) else "not_configured", 50, "50 posts/24h. Requires Professional Account + public HTTPS media URL or rupload. Manual export ZIP ready as compliant fallback.", "https://developers.facebook.com/", "Needs Instagram Professional Account + App ID/Secret + Public HTTPS media URL" if not (cfg.instagram_app_id and cfg.instagram_public_media_base_url) else ""),
     ]
+
+
+def route_capability(task: str, db: Session | None = None, commercial_required: bool = True) -> dict[str, Any]:
+    """Capability-aware strict-₹0 provider router.
+
+    Evaluates output type, quality, character consistency, free quota, licensing,
+    cost, and hardware/network availability. NEVER silently upgrades to a paid provider
+    and NEVER disguises a blocked capability as ready.
+    """
+    catalog = {p.provider_id: p for p in get_provider_catalog(db)}
+    task_low = (task or "").strip().lower()
+
+    routes: dict[str, dict[str, Any]] = {
+        "expressive_tts": {
+            "order": ["gemini_free_tts", "gemini_free_lite_tts", "piper_tts_hindi"],
+            "goal": "Expressive Hindi/multilingual narration with pauses and style control",
+            "honest_fallback": "Uses local MIT-licensed Piper ONNX (`hi_IN-rohan-medium`/`priyamvada-medium`) when GEMINI_API_KEY is absent or HTTP 429.",
+        },
+        "efficient_tts": {
+            "order": ["gemini_free_lite_tts", "piper_tts_hindi", "windows_sapi5"],
+            "goal": "High-efficiency voice generation",
+            "honest_fallback": "Local offline Piper ONNX / Windows SAPI5 (English).",
+        },
+        "multispeaker_dialogue": {
+            "order": ["gemini_free_tts", "piper_tts_hindi"],
+            "goal": "Multi-character conversation with distinct consistent voices",
+            "honest_fallback": "Per-turn local Piper (`rohan`/`priyamvada`) with distinct voice shaping and pause gaps.",
+        },
+        "ai_video": {
+            "order": ["hf_zerogpu_video"],
+            "goal": "Genuine AI text-to-video / image-to-video (photorealistic human cinema)",
+            "blocked_alternatives": ["gemini_video_paid (Veo 3.1: NO free API tier, ~$0.05-$0.60/s)", "runway_api", "luma_api", "kling_api"],
+            "honest_fallback": "Do NOT silently replace requested cinematic AI video with primitive Blender shapes. Use free HF_TOKEN or Kaggle/Colab GPU (LTX-Video/Wan 2.2), OR explicitly select `blender_3d_local` (MPFB2 CGI).",
+        },
+        "native_audio_video": {
+            "order": [],
+            "goal": "Single-pass AI video with native synchronized audio",
+            "blocked_alternatives": ["gemini_video_paid (Veo 3.1: NO free API tier)"],
+            "honest_fallback": "BLOCKED at ₹0 API tier — generate clip via `hf_zerogpu_video` (silent) and pair separately with `expressive_tts` + FFmpeg 4-bus mixer.",
+        },
+        "local_3d_cgi": {
+            "order": ["blender_3d_local", "caif_2d_animator"],
+            "goal": "Local 3D human CGI animation (MPFB2 19k-vertex mesh + Moveset + Camera Humanizer)",
+            "honest_fallback": "CGI only — NOT photorealistic live-action cinema.",
+        },
+        "real_singing": {
+            "order": ["laps_diff_hindi_svs"],
+            "goal": "Genuine sung vocals (melody + lyrics + rhythm)",
+            "blocked_alternatives": ["suno_udio (No public free self-serve API; free web tier non-commercial only)"],
+            "honest_fallback": "BLOCKED — NEVER label spoken TTS as singing. CAIF can compose original lyrics, melody/MIDI, and instrumental backing track while waiting for a verified free singing provider.",
+        },
+    }
+
+    spec = routes.get(task_low)
+    if not spec:
+        return {"ok": False, "task": task_low, "error": f"Unknown capability task '{task_low}'. Valid: {sorted(routes)}"}
+
+    selected = None
+    skipped: list[dict[str, str]] = []
+    for pid in spec["order"]:
+        p = catalog.get(pid)
+        if not p:
+            continue
+        if p.requires_billing:
+            skipped.append({"provider_id": pid, "reason": "requires_billing (blocked by ₹0 policy)"})
+            continue
+        if commercial_required and not p.commercial_safe:
+            skipped.append({"provider_id": pid, "reason": "non-commercial license"})
+            continue
+        if p.status != "available" or not p.enabled:
+            skipped.append({"provider_id": pid, "reason": f"{p.status}: {p.unavailable_reason or 'unavailable'}"})
+            continue
+        selected = p
+        break
+
+    return {
+        "ok": True,
+        "task": task_low,
+        "goal": spec["goal"],
+        "zero_budget_enforced": True,
+        "commercial_required": commercial_required,
+        "status": "READY" if selected else "BLOCKED",
+        "selected": selected.to_dict() if selected else None,
+        "skipped": skipped,
+        "blocked_paid_or_policy": spec.get("blocked_alternatives", []),
+        "honest_note": spec["honest_fallback"],
+    }

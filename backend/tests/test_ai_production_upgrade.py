@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.providers.registry import get_provider_catalog, route_capability
+from app.services.audio_engine import AudioEngine
+from app.services.production_script import check_audio_quality, strip_non_spoken_directions, structure_production_script
+
+
+def test_script_separation_never_reads_camera_or_visuals():
+    raw = (
+        "दृश्य 1 — प्लेटफॉर्म नंबर 0\n"
+        "CAMERA: Slow dolly-in through dense railway fog.\n"
+        "VISUAL: Dark empty station with flickering yellow bulb.\n"
+        "MUSIC: Low bowed cello horror drone.\n"
+        "SFX: Train whistle in distance.\n"
+        "Narrator: [CAMERA: close-up] आधी रात का वक्त था। हवा में ठंडक थी।\n"
+        "Man: मैं फिर यहीं क्यों आ गया?\n"
+        "Girl: यहाँ की स्टेशन अनाउंसर मेरी माँ है।\n"
+    )
+    out = structure_production_script(raw, category="horror", language="hi")
+    assert out["counts"]["scenes"] == 1
+    assert out["counts"]["narrator_lines"] == 1
+    assert out["counts"]["dialogue_lines"] == 2
+    assert out["counts"]["camera_directions"] == 1
+    assert out["counts"]["visual_descriptions"] == 1
+    assert out["counts"]["music_instructions"] == 1
+    assert out["counts"]["sfx_cues"] == 1
+    narr_txt = out["narrator_script"][0]["text"]
+    assert "आधी रात का वक्त था" in narr_txt
+    assert "CAMERA" not in narr_txt and "close-up" not in narr_txt.lower()
+    assert strip_non_spoken_directions("VISUAL: rainy street") == ""
+
+
+def test_capability_router_honest_zero_budget_enforcement():
+    cat = {p.provider_id: p for p in get_provider_catalog(None)}
+    assert cat["gemini_free_tts"].extra["model"] == "gemini-3.8-flash-tts"
+    assert cat["gemini_free_lite_tts"].extra["model"] == "gemini-3.8-flash-lite-tts"
+    assert cat["gemini_video_paid"].status == "disabled_paid"
+    assert cat["suno_udio"].status == "disabled_policy"
+
+    # Veo 3.1 native audio/video MUST stay blocked at ₹0
+    nat = route_capability("native_audio_video")
+    assert nat["status"] == "BLOCKED"
+    assert nat["selected"] is None
+    assert any("Veo 3.1" in b for b in nat["blocked_paid_or_policy"])
+
+    # Real singing MUST stay blocked (never label spoken TTS as singing!)
+    sing = route_capability("real_singing")
+    assert sing["status"] == "BLOCKED"
+    assert sing["selected"] is None
+
+    # AI video must NEVER silently select local Blender primitives
+    vid = route_capability("ai_video")
+    assert vid["selected"] is None or vid["selected"]["provider_id"] != "blender_3d_local"
+
+
+def test_four_bus_mix_and_audio_quality_check(tmp_path: Path):
+    ae = AudioEngine()
+    narr = tmp_path / "narr.wav"
+    dlg = tmp_path / "dlg.wav"
+    mus = tmp_path / "mus.wav"
+    sfx = tmp_path / "sfx.wav"
+    out = tmp_path / "four_bus.wav"
+
+    assert ae.synthesize_tts_piper("आधी रात का वक्त था।", narr, voice_role="narrator", delivery="opening")["ok"]
+    assert ae.synthesize_tts_piper("तुम कौन हो?", dlg, voice_role="girl", delivery="neutral")["ok"]
+    assert ae.generate_procedural_music(mus, mood="dark_horror", duration_sec=4.0)["ok"]
+    assert ae.generate_procedural_sfx(sfx, kind="train_whistle", duration_override=2.0)["ok"]
+
+    mix = ae.mix_four_bus_audio(
+        out,
+        narration_wav=narr,
+        dialogue_wav=dlg,
+        music_wav=mus,
+        sfx_wav=sfx,
+        narration_volume=1.15,
+        dialogue_volume=1.25,
+        music_volume=0.18,
+        sfx_volume=0.30,
+        target_duration=4.5,
+    )
+    assert mix["ok"] is True
+    assert mix["volumes"]["dialogue"] == 1.25
+    qc = check_audio_quality(out, expected_text="आधी रात का वक्त था। तुम कौन हो?", language="hi")
+    assert qc["ok"] is True
+    assert qc["is_audible"] is True
+    assert qc["clipping_risk"] is False
+    assert qc["hindi_validation"]["script_valid"] is True

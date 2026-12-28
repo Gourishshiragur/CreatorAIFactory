@@ -606,17 +606,19 @@ class AudioEngine:
         output_wav: Path,
         voice_role: str = "narrator",
         delivery: str = "opening",
-        model: str = "gemini-2.5-flash-preview-tts",
+        model: str = "gemini-3.8-flash-tts",
         timeout: int = 60,
     ) -> dict[str, Any]:
-        """Synthesize expressive Hindi horror/story narration using Google AI Studio's free-tier Gemini TTS.
+        """Synthesize expressive Hindi horror/story narration using Google AI Studio's free-tier Gemini 3.8 TTS.
 
+        Supports `gemini-3.8-flash-tts` (studio-grade acting) and `gemini-3.8-flash-lite-tts` (high efficiency).
         Requires GEMINI_API_KEY (free tier, no credit card required at aistudio.google.com/apikey).
-        Strictly ₹0: never calls paid Veo or billing-only endpoints. Falls back cleanly on missing key or HTTP 429.
+        Strictly ₹0: never calls paid Veo or billing-only endpoints. Never reads camera/visual directions aloud.
         """
         import base64
         import httpx
         from app.providers.secrets_and_policy import ZeroCostPolicy, get_secret
+        from app.services.production_script import strip_non_spoken_directions
 
         ZeroCostPolicy.assert_allowed("gemini_free", model)
         key = (get_secret("GEMINI_API_KEY") or self.cfg.gemini_api_key or "").strip()
@@ -624,11 +626,12 @@ class AudioEngine:
             return {
                 "ok": False,
                 "provider": "gemini_free_tts",
+                "model": model,
                 "error": "GEMINI_API_KEY not configured (create free key at https://aistudio.google.com/apikey).",
             }
-        clean_text = (text or "").strip()
+        clean_text = strip_non_spoken_directions((text or "").strip())
         if not clean_text:
-            return {"ok": False, "provider": "gemini_free_tts", "error": "Empty narration text."}
+            return {"ok": False, "provider": "gemini_free_tts", "model": model, "error": "Empty narration text after stripping stage directions."}
 
         # Role → Gemini prebuilt voice mapping
         voice_map = {
@@ -728,6 +731,215 @@ class AudioEngine:
             if raw_wav.exists():
                 raw_wav.unlink(missing_ok=True)
             return {"ok": False, "provider": "gemini_free_tts", "error": str(exc)[:300]}
+
+    def synthesize_multispeaker_dialogue(
+        self,
+        turns: list[dict[str, Any]],
+        output_wav: Path,
+        model: str = "gemini-3.8-flash-tts",
+    ) -> dict[str, Any]:
+        """Synthesize a multi-character conversation with distinct consistent voices.
+
+        Uses Gemini 3.8 Flash TTS single-call multi-speaker orchestration when GEMINI_API_KEY is configured;
+        falls back cleanly to per-turn Piper ONNX voices (rohan/priyamvada) with pause gaps so speakers remain distinct.
+        """
+        import base64
+        import httpx
+        from app.providers.secrets_and_policy import ZeroCostPolicy, get_secret
+        from app.services.production_script import strip_non_spoken_directions
+
+        valid_turns = []
+        for t in turns:
+            txt = strip_non_spoken_directions(str(t.get("text") or ""))
+            if txt:
+                valid_turns.append({
+                    "speaker": str(t.get("speaker") or t.get("voice_role") or "man"),
+                    "voice_role": str(t.get("voice_role") or "man"),
+                    "text": txt,
+                })
+        if not valid_turns:
+            return {"ok": False, "error": "No valid dialogue turns provided."}
+
+        voice_map = {
+            "narrator": "Charon",
+            "man": "Orus",
+            "girl": "Aoede",
+            "announcer": "Kore",
+            "whisper": "Fenrir",
+            "supernatural": "Fenrir",
+        }
+        key = (get_secret("GEMINI_API_KEY") or self.cfg.gemini_api_key or "").strip()
+        if key:
+            ZeroCostPolicy.assert_allowed("gemini_free", model)
+            unique_speakers: dict[str, str] = {}
+            for vt in valid_turns:
+                if vt["speaker"] not in unique_speakers:
+                    unique_speakers[vt["speaker"]] = voice_map.get(vt["voice_role"], "Orus")
+            script_lines = "\n".join(f"{vt['speaker']}: {vt['text']}" for vt in valid_turns)
+            payload = {
+                "contents": [{"parts": [{"text": f"Perform this dramatic serious dialogue naturally with distinct character voices and realistic pauses:\n{script_lines}"}]}],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {
+                        "multiSpeakerVoiceConfig": {
+                            "speakerVoiceConfigs": [
+                                {"speaker": spk, "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": vname}}}
+                                for spk, vname in unique_speakers.items()
+                            ]
+                        }
+                    },
+                },
+            }
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            output_wav.parent.mkdir(parents=True, exist_ok=True)
+            raw_wav = output_wav.with_suffix(".ms_raw.wav")
+            try:
+                with httpx.Client(timeout=90) as client:
+                    r = client.post(url, params={"key": key}, json=payload)
+                if r.status_code == 200:
+                    data = r.json()
+                    parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                    inline = next((p.get("inlineData") for p in parts if p.get("inlineData", {}).get("data")), None)
+                    if inline:
+                        pcm = base64.b64decode(inline["data"])
+                        with wave.open(str(raw_wav), "wb") as wf:
+                            wf.setnchannels(1)
+                            wf.setsampwidth(2)
+                            wf.setframerate(24000)
+                            wf.writeframes(pcm)
+                        ffmpeg = self.cfg.resolve_ffmpeg()
+                        if ffmpeg:
+                            subprocess.run([ffmpeg, "-y", "-loglevel", "warning", "-i", str(raw_wav), "-af", "aresample=44100,loudnorm=I=-13.5:TP=-1.0:LRA=7", "-ar", "44100", "-ac", "1", str(output_wav)], capture_output=True, timeout=45)
+                            raw_wav.unlink(missing_ok=True)
+                        else:
+                            raw_wav.replace(output_wav)
+                        return {
+                            "ok": True, "provider": "gemini_free_tts", "model": model,
+                            "speakers": unique_speakers, "path": str(output_wav),
+                            "duration_sec": round(self.get_wav_duration(output_wav), 3),
+                        }
+            except Exception:
+                raw_wav.unlink(missing_ok=True)
+
+        # Honest fallback: per-turn offline Piper synthesis with distinct voices & natural pauses
+        stems = []
+        cursor = 0.0
+        roles_used = []
+        work_dir = output_wav.parent / f"{output_wav.stem}_turns"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        for idx, vt in enumerate(valid_turns, 1):
+            turn_wav = work_dir / f"turn_{idx:02d}_{vt['voice_role']}.wav"
+            res = self.synthesize_tts_piper(vt["text"], turn_wav, voice_role=vt["voice_role"], delivery="neutral")
+            if not res.get("ok"):
+                return {"ok": False, "provider": "piper_tts_hindi", "error": res.get("error", "Piper turn failed")}
+            stems.append({"path": str(turn_wav), "start_sec": cursor, "volume": 1.2})
+            roles_used.append(f"{vt['speaker']}:{res.get('model','')}")
+            cursor += float(res.get("duration_sec") or 2.0) + 0.65
+        mix = self.mix_timeline_stems(output_wav, stems, total_duration_sec=max(1.0, cursor))
+        if not mix.get("ok"):
+            return mix
+        return {
+            "ok": True, "provider": "piper_tts_hindi", "model": "hi_IN-rohan/priyamvada-medium",
+            "fallback_from": "gemini_free_tts",
+            "fallback_reason": "GEMINI_API_KEY not configured (free tier at aistudio.google.com/apikey)" if not key else "Gemini TTS unavailable/429",
+            "speakers": roles_used, "path": str(output_wav),
+            "duration_sec": mix["duration_sec"],
+        }
+
+    def mix_four_bus_audio(
+        self,
+        output_wav: Path,
+        narration_wav: Path | None = None,
+        dialogue_wav: Path | None = None,
+        music_wav: Path | None = None,
+        sfx_wav: Path | None = None,
+        narration_volume: float = 1.15,
+        dialogue_volume: float = 1.20,
+        music_volume: float = 0.22,
+        sfx_volume: float = 0.35,
+        target_duration: float | None = None,
+    ) -> dict[str, Any]:
+        """Independent 4-bus mixer (Narration + Character Dialogue + Music + SFX) with sidechain ducking."""
+        ffmpeg = self.cfg.resolve_ffmpeg()
+        if not ffmpeg:
+            return {"ok": False, "error": "FFmpeg not found"}
+        output_wav.parent.mkdir(parents=True, exist_ok=True)
+        inputs: list[str] = []
+        parts: list[str] = []
+        speech_labels: list[str] = []
+        final_labels: list[str] = []
+        idx = 0
+
+        if narration_wav and Path(narration_wav).is_file():
+            inputs += ["-i", str(narration_wav)]
+            parts.append(f"[{idx}:a]aresample=44100,volume={max(0.0, narration_volume):.2f}[bus_narr]")
+            speech_labels.append("[bus_narr]")
+            idx += 1
+        if dialogue_wav and Path(dialogue_wav).is_file():
+            inputs += ["-i", str(dialogue_wav)]
+            parts.append(f"[{idx}:a]aresample=44100,volume={max(0.0, dialogue_volume):.2f}[bus_dlg]")
+            speech_labels.append("[bus_dlg]")
+            idx += 1
+
+        has_speech = bool(speech_labels)
+        has_music = bool(music_wav and Path(music_wav).is_file())
+        if has_speech:
+            if len(speech_labels) == 1:
+                if has_music:
+                    parts.append(f"{speech_labels[0]}asplit=2[sp_mix][sp_sc]")
+                else:
+                    parts.append(f"{speech_labels[0]}anull[sp_mix]")
+            else:
+                if has_music:
+                    parts.append(f"{''.join(speech_labels)}amix=inputs={len(speech_labels)}:duration=longest:normalize=0,asplit=2[sp_mix][sp_sc]")
+                else:
+                    parts.append(f"{''.join(speech_labels)}amix=inputs={len(speech_labels)}:duration=longest:normalize=0[sp_mix]")
+            final_labels.append("[sp_mix]")
+
+        if has_music:
+            inputs += ["-i", str(music_wav)]
+            if has_speech:
+                parts.append(
+                    f"[{idx}:a]aresample=44100,volume={max(0.0, music_volume):.2f}[mus_raw];"
+                    "[mus_raw][sp_sc]sidechaincompress=threshold=0.03:ratio=6:attack=25:release=350[bus_mus]"
+                )
+            else:
+                parts.append(f"[{idx}:a]aresample=44100,volume={max(0.0, music_volume):.2f}[bus_mus]")
+            final_labels.append("[bus_mus]")
+            idx += 1
+
+        if sfx_wav and Path(sfx_wav).is_file():
+            inputs += ["-i", str(sfx_wav)]
+            parts.append(f"[{idx}:a]aresample=44100,volume={max(0.0, sfx_volume):.2f}[bus_sfx]")
+            final_labels.append("[bus_sfx]")
+            idx += 1
+
+        if not final_labels:
+            return {"ok": False, "error": "At least one audio bus must be provided."}
+
+        pad_tail = f",apad=whole_dur={target_duration:.2f}" if target_duration else ""
+        if len(final_labels) == 1:
+            fgraph = f"{';'.join(parts)};{final_labels[0]}loudnorm=I=-14.0:TP=-1.0:LRA=9{pad_tail}[out]"
+        else:
+            fgraph = f"{';'.join(parts)};{''.join(final_labels)}amix=inputs={len(final_labels)}:duration=longest:normalize=0:dropout_transition=2,loudnorm=I=-14.0:TP=-1.0:LRA=9{pad_tail}[out]"
+        cmd = [ffmpeg, "-y", "-loglevel", "warning", *inputs, "-filter_complex", fgraph, "-map", "[out]", "-ar", "44100", "-ac", "2"]
+        if target_duration:
+            cmd += ["-t", f"{target_duration:.2f}"]
+        cmd.append(str(output_wav))
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        if proc.returncode != 0 or not output_wav.is_file():
+            return {"ok": False, "error": (proc.stderr or "4-bus mix failed")[-500:]}
+        return {
+            "ok": True,
+            "path": str(output_wav),
+            "duration_sec": round(self.get_wav_duration(output_wav), 3),
+            "volumes": {
+                "narration": narration_volume,
+                "dialogue": dialogue_volume,
+                "music": music_volume,
+                "sfx": sfx_volume,
+            },
+        }
 
     def synthesize_hindi_best(
         self,

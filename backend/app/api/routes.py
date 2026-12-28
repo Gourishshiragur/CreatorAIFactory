@@ -1593,6 +1593,48 @@ def generate_tts(body: TTSIn, db: Session = Depends(get_db)):
     }
 
 
+@router.get("/providers/route")
+def route_provider_for_task(task: str, commercial_required: bool = True, db: Session = Depends(get_db)):
+    from app.providers.registry import route_capability
+    return route_capability(task, db=db, commercial_required=commercial_required)
+
+
+@router.post("/scripts/structure")
+def structure_script_endpoint(body: dict[str, Any]):
+    from app.services.production_script import structure_production_script
+    return structure_production_script(
+        raw_text=str(body.get("text") or body.get("screenplay_text") or ""),
+        category=str(body.get("category") or "horror"),
+        language=str(body.get("language") or "hi"),
+        default_scene_duration_sec=float(body.get("default_scene_duration_sec") or 12.0),
+    )
+
+
+@router.post("/audio/mix-four-bus")
+def mix_four_bus_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.production_script import check_audio_quality
+    _, ws = _default_workspace(db)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    out_wav = get_settings().media_dir / "audio" / f"four_bus_{ts}.wav"
+    engine = AudioEngine()
+    res = engine.mix_four_bus_audio(
+        out_wav,
+        narration_wav=Path(body["narration_path"]) if body.get("narration_path") else None,
+        dialogue_wav=Path(body["dialogue_path"]) if body.get("dialogue_path") else None,
+        music_wav=Path(body["music_path"]) if body.get("music_path") else None,
+        sfx_wav=Path(body["sfx_path"]) if body.get("sfx_path") else None,
+        narration_volume=float(body.get("narration_volume", 1.15)),
+        dialogue_volume=float(body.get("dialogue_volume", 1.20)),
+        music_volume=float(body.get("music_volume", 0.22)),
+        sfx_volume=float(body.get("sfx_volume", 0.35)),
+        target_duration=float(body["target_duration"]) if body.get("target_duration") else None,
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "4-bus mix failed"))
+    qc = check_audio_quality(out_wav, expected_text=str(body.get("expected_text") or ""), language=str(body.get("language") or "hi"))
+    return {**res, "quality_check": qc}
+
+
 @router.post("/audio/music")
 def generate_music(body: MusicIn, db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
