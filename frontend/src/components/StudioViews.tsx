@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  BookOpen,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -24,76 +25,45 @@ const statusBadge = (s: string) => {
 /* 1. HOME / COMMAND CENTRE                                                   */
 /* -------------------------------------------------------------------------- */
 export function OverviewView({ overview, onNavigate, onRefresh }: { overview: OverviewData | null; onNavigate: (t: TabId) => void; onRefresh: () => void }) {
+  const [showSystem, setShowSystem] = useState(false);
   if (!overview) return <div className="card muted">Loading Command Centre from live FastAPI backend...</div>;
   const k = overview.kpis;
   const r = overview.resources;
+  const prettyStatus = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   return (
     <div>
+      {/* 4 clean summary KPIs */}
       <div className="grid-4">
-        <div className="card"><div className="kpi-lbl">Generated Videos</div><div className="kpi-val">{(k as any).ready_videos_count ?? 0}</div><div className="muted">Projects: {k.projects_total ?? 0} · QA: {k.qa_pass_rate !== null ? `${k.qa_pass_rate}%` : '—'}</div></div>
-        <div className="card"><div className="kpi-lbl">Active / Pending Jobs</div><div className="kpi-val">{(k.jobs_running ?? 0) + (k.jobs_pending ?? 0)}</div><div className="muted">Waiting: {k.jobs_waiting ?? 0} · Failed: {k.jobs_failed ?? 0}</div></div>
-        <div className="card"><div className="kpi-lbl">Specialized Agents</div><div className="kpi-val">{k.agents_total ?? 30}</div><div className="muted">{k.agent_executions ?? 0} real executions logged</div></div>
-        <div className="card"><div className="kpi-lbl">DE GitHub Repos Synced</div><div className="kpi-val">{k.repos_synced ?? 0} / {k.repos_total ?? 4}</div><div className="muted">{k.courses_total ?? 0} grounded course(s)</div></div>
+        <div className="card"><div className="kpi-lbl">Ready Videos</div><div className="kpi-val">{(k as any).ready_videos_count ?? 0}</div><div className="muted" style={{ fontSize: 12 }}>Projects: {k.projects_total ?? 0}{k.qa_pass_rate !== null ? ` · QA ${k.qa_pass_rate}%` : ''}</div></div>
+        <div className="card"><div className="kpi-lbl">Active Jobs</div><div className="kpi-val">{(k.jobs_running ?? 0) + (k.jobs_pending ?? 0)}</div><div className="muted" style={{ fontSize: 12 }}>Waiting: {k.jobs_waiting ?? 0} · Failed: {k.jobs_failed ?? 0}</div></div>
+        <div className="card"><div className="kpi-lbl">AI Agents</div><div className="kpi-val">{k.agents_total ?? 30}</div><div className="muted" style={{ fontSize: 12 }}>{k.agent_executions ?? 0} runs logged</div></div>
+        <div className="card"><div className="kpi-lbl">Academy Repos</div><div className="kpi-val">{k.repos_synced ?? 0} / {k.repos_total ?? 4}</div><div className="muted" style={{ fontSize: 12 }}>{k.courses_total ?? 0} course(s)</div></div>
       </div>
 
-      <div className="grid-2 mt">
-        <div className="card">
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h3>System Health & Hardware Guard</h3>
-            <button className="btn sm" onClick={onRefresh}><RefreshCw size={13} /> Refresh</button>
+      {/* Compact single-row quick actions */}
+      <div className="card mt" style={{ padding: '12px 16px' }}>
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn primary sm" onClick={() => onNavigate('stories')}><BookOpen size={13} /> Stories &amp; Horror</button>
+            <button className="btn sm" onClick={() => onNavigate('create_tech')}><Rocket size={13} /> Tech &amp; Data</button>
+            <button className="btn sm" onClick={() => onNavigate('kids_songs')}><Play size={13} /> Kids Songs</button>
+            <button className="btn sm" onClick={() => onNavigate('academy')}>Architect Academy</button>
           </div>
-          <div className="table-wrap">
-            <table>
-              <tbody>
-                <tr><td className="muted">CPU / OS</td><td>{r.cpu_count} threads · {r.os}</td></tr>
-                <tr><td className="muted">RAM Available</td><td><strong>{Math.round(r.free_ram_mb)} MB</strong> free / {Math.round(r.total_ram_mb)} MB ({r.used_ram_pct}% used)</td></tr>
-                <tr><td className="muted">GPU</td><td>{r.gpu_summary} {r.has_cuda ? '(CUDA)' : '(CPU-only)'}</td></tr>
-                <tr><td className="muted">Disk Free</td><td>D:\ {r.disk_d_free_gb} GB · C:\ {r.disk_c_free_gb} GB</td></tr>
-                <tr><td className="muted">Tools</td><td className="row"><span className={`badge ${r.ffmpeg_available ? 'ok' : 'danger'}`}>FFmpeg</span><span className={`badge ${r.ffprobe_available ? 'ok' : 'danger'}`}>FFprobe</span><span className={`badge ${r.blender_available ? 'ok' : 'warn'}`}>Blender {r.blender_available ? 'Ready' : 'Not Installed'}</span></td></tr>
-                <tr><td className="muted">Local Storage Used</td><td>{k.media_storage_mb ?? 0} MB</td></tr>
-              </tbody>
-            </table>
+          <div className="row" style={{ gap: 6 }}>
+            <button className="btn sm" onClick={() => onNavigate('publishing')}>Publishing Queue →</button>
+            <button className="btn sm" onClick={onRefresh}><RefreshCw size={12} /> Refresh</button>
           </div>
-        </div>
-
-        <div className="card">
-          <h3>Quick Actions</h3>
-          <div className="row mb">
-            <button className="btn primary" onClick={() => onNavigate('production')}><Rocket size={14} /> New Animated Video</button>
-            <button className="btn" onClick={() => onNavigate('animation')}><Play size={14} /> 2D Animation PoC</button>
-            <button className="btn" onClick={() => onNavigate('discovery')}>Discover Trends</button>
-            <button className="btn" onClick={() => onNavigate('academy')}>Data Eng Academy</button>
-          </div>
-          <h3 className="mt">Recent Agent Executions</h3>
-          {overview.recent_executions.length === 0 ? (
-            <p className="muted">No agent executions yet. Run a production workflow, trend scan, or repo sync to see live logs.</p>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Agent</th><th>Mode</th><th>Status</th><th>Time</th></tr></thead>
-                <tbody>
-                  {overview.recent_executions.map((e) => (
-                    <tr key={e.id}>
-                      <td>{e.agent_name}</td>
-                      <td className="muted">{e.execution_mode} ({e.provider_used})</td>
-                      <td><span className={`badge ${statusBadge(e.status)}`}>{e.status}</span></td>
-                      <td className="muted">{e.duration_ms} ms</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
         </div>
       </div>
 
+      {/* Front-and-center clean project cards */}
       <div className="card mt">
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <h3 style={{ margin: 0 }}>Recent Projects &amp; Ready Videos</h3>
-          <button className="btn sm primary" onClick={() => onNavigate('publishing')}>Open Publishing Queue</button>
+          <h3 style={{ margin: 0 }}>Your Videos &amp; Projects</h3>
+          <button className="btn sm" onClick={() => onNavigate('production')}>View All Projects →</button>
         </div>
         {overview.recent_projects.length === 0 ? (
-          <p className="muted">No projects yet. Create one in Production Studio.</p>
+          <p className="muted mt">No projects yet. Start one from Stories &amp; Entertainment or Tech &amp; Data.</p>
         ) : (
           <div className="grid-3 mt">
             {overview.recent_projects.map((p) => {
@@ -102,21 +72,75 @@ export function OverviewView({ overview, onNavigate, onRefresh }: { overview: Ov
                 <div
                   key={p.id}
                   className="card"
-                  style={{ background: 'var(--surface-2)', cursor: hasVideo ? 'pointer' : 'default', borderColor: hasVideo ? '#22c55e' : undefined }}
-                  onClick={() => hasVideo && onNavigate('publishing')}
-                  title={hasVideo ? 'Click to open ready video in Publishing' : 'Video not ready yet'}
+                  style={{ background: 'var(--surface-2)', cursor: hasVideo ? 'pointer' : 'default', borderColor: hasVideo ? 'rgba(34,197,94,0.6)' : undefined, padding: 14 }}
+                  onClick={() => hasVideo ? onNavigate('publishing') : onNavigate('production')}
                 >
-                  {p.thumbnail_url && <img src={p.thumbnail_url} alt={p.title} className="thumb mb" style={{ height: 120 }} />}
-                  <strong>{p.title}</strong>
+                  {p.thumbnail_url && <img src={p.thumbnail_url} alt={p.title} className="thumb mb" style={{ height: 125, objectFit: 'cover' }} />}
+                  <strong style={{ fontSize: 14.5 }}>{p.title}</strong>
                   <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
-                    <span className="badge info">{p.category}</span>
-                    <span className={`badge ${statusBadge(p.status)}`}>{p.status}</span>
+                    <span className={`badge ${statusBadge(p.status)}`}>{prettyStatus(p.status)}</span>
                     {p.qa_score !== null && <span className="badge ok">QA {p.qa_score}</span>}
-                    {hasVideo && <span className="badge ok">Ready · Click to Publish →</span>}
+                    {hasVideo && <span className="badge ok">Watch &amp; Publish →</span>}
                   </div>
                 </div>
               );
             })}
+          </div>
+        )}
+      </div>
+
+      {/* Collapsible system health & agent activity — keeps Home calm while preserving 100% of details */}
+      <div className="card mt" style={{ padding: '12px 16px' }}>
+        <button
+          type="button"
+          className="accordion-toggle"
+          onClick={() => setShowSystem((v) => !v)}
+          style={{ width: '100%' }}
+        >
+          <span className="row" style={{ gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
+            <strong>System Health &amp; Recent Agent Activity</strong>
+            <span className={`badge ${r.ffmpeg_available ? 'ok' : 'danger'}`}>FFmpeg</span>
+            <span className={`badge ${r.blender_available ? 'ok' : 'warn'}`}>Blender</span>
+            <span className="muted" style={{ fontSize: 12 }}>{Math.round(r.free_ram_mb)} MB RAM free · D:\ {r.disk_d_free_gb} GB</span>
+          </span>
+          <span className="muted" style={{ fontSize: 12 }}>{showSystem ? 'Hide ▲' : 'Show Details ▼'}</span>
+        </button>
+
+        {showSystem && (
+          <div className="grid-2 mt">
+            <div className="table-wrap">
+              <table>
+                <tbody>
+                  <tr><td className="muted">CPU / OS</td><td>{r.cpu_count} threads · {r.os}</td></tr>
+                  <tr><td className="muted">RAM Available</td><td><strong>{Math.round(r.free_ram_mb)} MB</strong> free / {Math.round(r.total_ram_mb)} MB ({r.used_ram_pct}% used)</td></tr>
+                  <tr><td className="muted">GPU</td><td>{r.gpu_summary} {r.has_cuda ? '(CUDA)' : '(CPU-only)'}</td></tr>
+                  <tr><td className="muted">Disk Free</td><td>D:\ {r.disk_d_free_gb} GB · C:\ {r.disk_c_free_gb} GB</td></tr>
+                  <tr><td className="muted">Tools</td><td className="row"><span className={`badge ${r.ffmpeg_available ? 'ok' : 'danger'}`}>FFmpeg</span><span className={`badge ${r.ffprobe_available ? 'ok' : 'danger'}`}>FFprobe</span><span className={`badge ${r.blender_available ? 'ok' : 'warn'}`}>Blender {r.blender_available ? 'Ready' : 'Not Installed'}</span></td></tr>
+                  <tr><td className="muted">Local Storage Used</td><td>{k.media_storage_mb ?? 0} MB</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div>
+              {overview.recent_executions.length === 0 ? (
+                <p className="muted">No agent executions yet.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Agent</th><th>Mode</th><th>Status</th><th>Time</th></tr></thead>
+                    <tbody>
+                      {overview.recent_executions.map((e) => (
+                        <tr key={e.id}>
+                          <td>{e.agent_name}</td>
+                          <td className="muted">{e.execution_mode} ({e.provider_used})</td>
+                          <td><span className={`badge ${statusBadge(e.status)}`}>{e.status}</span></td>
+                          <td className="muted">{e.duration_ms} ms</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -1788,6 +1812,7 @@ export function LibraryView() {
   const [audit, setAudit] = useState<any>(null);
   const [archived, setArchived] = useState<any[]>([]);
   const [showArchive, setShowArchive] = useState(false);
+  const [showProjSummary, setShowProjSummary] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [cleanupMsg, setCleanupMsg] = useState('');
   const [filter, setFilter] = useState('video');
@@ -1943,24 +1968,29 @@ export function LibraryView() {
       )}
 
       {projects.length > 0 && (
-        <div className="card mb">
-          <h3>Projects &amp; Selected Render Engine ({projects.length})</h3>
-          <div className="table-wrap mt">
-            <table>
-              <thead><tr><th>Title</th><th>Category</th><th>Engine</th><th>Format</th><th>Status</th></tr></thead>
-              <tbody>
-                {projects.map((p) => (
-                  <tr key={p.id}>
-                    <td><strong>{p.title}</strong></td>
-                    <td className="muted">{p.category}</td>
-                    <td><span className={`badge ${p.animation_mode === 'blender_bpy' || p.animation_mode === '3d_blender' ? 'ok' : 'info'}`}>{p.animation_mode}</span></td>
-                    <td className="muted">{p.aspect_ratio} · {p.language}</td>
-                    <td><span className={`badge ${statusBadge(p.status)}`}>{p.status}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="card mb" style={{ padding: '12px 16px' }}>
+          <button type="button" className="accordion-toggle" style={{ width: '100%' }} onClick={() => setShowProjSummary((v) => !v)}>
+            <span style={{ fontSize: 13 }}><strong>Projects Summary ({projects.length})</strong> <span className="muted">— open only if needed; full list lives in Projects tab</span></span>
+            <span className="muted" style={{ fontSize: 12 }}>{showProjSummary ? 'Hide ▲' : 'Show ▼'}</span>
+          </button>
+          {showProjSummary && (
+            <div className="table-wrap mt">
+              <table>
+                <thead><tr><th>Title</th><th>Category</th><th>Engine</th><th>Format</th><th>Status</th></tr></thead>
+                <tbody>
+                  {projects.map((p) => (
+                    <tr key={p.id}>
+                      <td><strong>{p.title}</strong></td>
+                      <td className="muted">{p.category}</td>
+                      <td><span className={`badge ${p.animation_mode === 'blender_bpy' || p.animation_mode === '3d_blender' ? 'ok' : 'info'}`}>{p.animation_mode}</span></td>
+                      <td className="muted">{p.aspect_ratio} · {p.language}</td>
+                      <td><span className={`badge ${statusBadge(p.status)}`}>{p.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
       <div className="card">
