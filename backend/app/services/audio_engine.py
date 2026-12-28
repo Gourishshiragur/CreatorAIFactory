@@ -487,49 +487,92 @@ class AudioEngine:
         try:
             try:
                 from piper_tts import PiperVoice
+                from piper_tts.config import SynthesisConfig
             except ImportError:
                 from piper import PiperVoice
+                from piper.config import SynthesisConfig
             voice = PiperVoice.load(chosen["path"], config_path=chosen["config"])
+
+            # Control pacing & expressiveness NATIVELY inside Piper's neural VITS model
+            # (zero cartoonish `asetrate` formant shifting or metallic slapback echo!)
+            narr_synth = {
+                "opening":    (1.22, 0.52, 0.72, 0.50),
+                "suspense":   (1.20, 0.50, 0.70, 0.45),
+                "ghost":      (1.26, 0.48, 0.68, 0.55),
+                "chase":      (1.04, 0.60, 0.78, 0.25),
+                "revelation": (1.22, 0.52, 0.72, 0.50),
+                "climax":     (1.28, 0.48, 0.68, 0.55),
+                "neutral":    (1.16, 0.55, 0.74, 0.38),
+            }
+            role_synth = {
+                "man": (1.06, 0.56, 0.74, 0.25),
+                "girl": (1.02, 0.58, 0.76, 0.25),
+                "announcer": (1.12, 0.48, 0.70, 0.35),
+                "whisper": (1.24, 0.50, 0.68, 0.45),
+                "supernatural": (1.28, 0.48, 0.66, 0.50),
+            }
+            if voice_role in ("narrator", "narrator_baritone"):
+                len_s, n_s, nw_s, sent_sil = narr_synth.get(delivery, narr_synth["neutral"])
+            else:
+                len_s, n_s, nw_s, sent_sil = role_synth.get(voice_role, (1.08, 0.55, 0.74, 0.30))
+
+            syn_cfg = SynthesisConfig(
+                length_scale=len_s,
+                noise_scale=n_s,
+                noise_w_scale=nw_s,
+                sentence_silence=sent_sil,
+                normalize_audio=True,
+                volume=1.0,
+            )
             with wave.open(str(raw_wav), "wb") as wf:
-                voice.synthesize_wav(text, wf)
+                voice.synthesize_wav(text, wf, syn_config=syn_cfg)
             if not raw_wav.is_file() or raw_wav.stat().st_size < 1000:
                 return {"ok": False, "error": "Piper synthesized empty audio."}
 
-            # Character-specific vocal shaping via FFmpeg (all offline, INR 0)
+            # Clean close-mic vocal shaping via FFmpeg (all offline, INR 0).
+            # Preserves natural Devanagari pronunciation — NO destructive asetrate on narrator/girl!
             sr = 22050
             with wave.open(str(raw_wav), "rb") as wf:
                 sr = wf.getframerate()
 
-            # Scene-aware deep masculine Hindi baritone profiles (subtle pitch drop 0.87-0.90 = ~2 semitones,
-            # keeping clear Hindi pronunciation with chest warmth EQ, mud cut, presence clarity & loudnorm)
-            narr_profiles = {
-                "opening":    (0.88, 0.96, 3.8, 2.6, "0.86:0.52:48:0.11", "-15"),
-                "suspense":   (0.89, 0.99, 3.4, 2.4, "0.86:0.50:38:0.08", "-16"),
-                "ghost":      (0.87, 0.94, 3.8, 2.2, "0.85:0.58:56:0.14", "-16.5"),
-                "chase":      (0.90, 1.09, 3.0, 3.0, "0.88:0.46:32:0.07", "-14.5"),
-                "revelation": (0.88, 0.96, 4.0, 2.8, "0.86:0.52:44:0.10", "-14.8"),
-                "climax":     (0.87, 0.92, 3.6, 2.5, "0.84:0.60:62:0.15", "-15.5"),
-                "neutral":    (0.88, 0.98, 3.8, 2.6, "0.86:0.52:42:0.10", "-15"),
-            }
-            pitch_f, tempo_f, low_g, pres_g, echo_cfg, target_i = narr_profiles.get(delivery, narr_profiles["neutral"])
             narr_af = (
-                f"asetrate={int(sr * pitch_f)},aresample=44100,atempo={tempo_f:.2f},"
-                f"highpass=f=58,equalizer=f=112:t=q:w=1.1:g={low_g:.1f},"
-                "equalizer=f=275:t=q:w=1.7:g=-2.4,"
-                f"equalizer=f=2800:t=q:w=1.3:g={pres_g:.1f},"
-                "lowpass=f=9200,"
-                "acompressor=threshold=-21dB:ratio=3.0:attack=12:release=150:makeup=2.2,"
-                f"aecho={echo_cfg},"
-                f"loudnorm=I={target_i}:TP=-1.5:LRA=7"
+                "aresample=44100,"
+                "highpass=f=65,"
+                "equalizer=f=120:t=q:w=1.0:g=2.6,"
+                "equalizer=f=320:t=q:w=1.5:g=-2.0,"
+                "equalizer=f=3100:t=q:w=1.2:g=2.4,"
+                "equalizer=f=6500:t=q:w=1.0:g=1.2,"
+                "acompressor=threshold=-20dB:ratio=3.2:attack=8:release=140:makeup=3.0,"
+                "loudnorm=I=-13.0:TP=-1.0:LRA=6"
             )
             af_map = {
-                "man": "highpass=f=80,equalizer=f=2600:t=q:w=1.3:g=2.0,aresample=44100,loudnorm=I=-15.5:TP=-1.5:LRA=8",
+                "man": (
+                    "aresample=44100,highpass=f=80,equalizer=f=2800:t=q:w=1.2:g=2.2,"
+                    "acompressor=threshold=-20dB:ratio=2.8:attack=10:release=140:makeup=2.2,"
+                    "loudnorm=I=-13.5:TP=-1.0:LRA=7"
+                ),
                 "narrator": narr_af,
                 "narrator_baritone": narr_af,
-                "girl": f"asetrate={int(sr * 1.15)},aresample=44100,atempo=0.93,highpass=f=150,loudnorm=I=-15.5:TP=-1.5:LRA=8",
-                "announcer": "highpass=f=420,lowpass=f=3200,aecho=0.8:0.7:130|260:0.35|0.18,aresample=44100,loudnorm=I=-15.0:TP=-1.5:LRA=7",
-                "whisper": f"asetrate={int(sr * 0.85)},aresample=44100,atempo=0.93,highpass=f=100,aecho=0.8:0.86:95|195:0.42|0.24,loudnorm=I=-16.0:TP=-1.5:LRA=8",
-                "supernatural": f"asetrate={int(sr * 0.82)},aresample=44100,atempo=0.92,highpass=f=70,aecho=0.8:0.88:115|235:0.46|0.29,loudnorm=I=-15.5:TP=-1.5:LRA=8",
+                "girl": (
+                    "aresample=44100,highpass=f=130,equalizer=f=3200:t=q:w=1.2:g=1.8,"
+                    "acompressor=threshold=-20dB:ratio=2.5:attack=10:release=140:makeup=2.0,"
+                    "loudnorm=I=-13.5:TP=-1.0:LRA=7"
+                ),
+                "announcer": (
+                    "aresample=44100,highpass=f=380,lowpass=f=3400,"
+                    "aecho=0.8:0.65:120:0.18,loudnorm=I=-13.5:TP=-1.0:LRA=7"
+                ),
+                "whisper": (
+                    f"asetrate={int(sr * 0.94)},aresample=44100,atempo=0.98,"
+                    "highpass=f=110,lowpass=f=5200,equalizer=f=2800:t=q:w=1.2:g=2.0,"
+                    "aecho=0.8:0.75:85:0.22,loudnorm=I=-13.5:TP=-1.0:LRA=7"
+                ),
+                "supernatural": (
+                    f"asetrate={int(sr * 0.92)},aresample=44100,atempo=0.96,"
+                    "highpass=f=85,lowpass=f=4800,equalizer=f=140:t=q:w=1.0:g=2.5,"
+                    "equalizer=f=2600:t=q:w=1.2:g=1.8,"
+                    "aecho=0.8:0.78:105|210:0.24|0.12,loudnorm=I=-13.5:TP=-1.0:LRA=7"
+                ),
             }
             af = af_map.get(voice_role, af_map["man"])
             if ffmpeg:
@@ -583,7 +626,7 @@ class AudioEngine:
         fgraph = (
             f"{';'.join(parts)};"
             f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0:dropout_transition=2,"
-            f"loudnorm=I=-15:TP=-1.5:LRA=11[out]"
+            f"loudnorm=I=-14.0:TP=-1.0:LRA=9[out]"
         )
         cmd = [
             ffmpeg, "-y", "-loglevel", "warning", *inputs,
@@ -603,9 +646,9 @@ class AudioEngine:
         music_wav: Path | None,
         sfx_wav: Path | None = None,
         target_duration: float | None = None,
-        music_volume: float = 0.20,
+        music_volume: float = 0.16,
     ) -> dict[str, Any]:
-        """Mix narration + background music (ducked) + transition SFX via FFmpeg."""
+        """Mix narration + background music (sidechain-ducked) + SFX via FFmpeg with normalize=0."""
         ffmpeg = self.cfg.resolve_ffmpeg()
         if not ffmpeg:
             return {"ok": False, "error": "FFmpeg not found"}
@@ -614,22 +657,34 @@ class AudioEngine:
         filter_parts: list[str] = []
         mix_labels: list[str] = []
         idx = 0
+        has_narr = bool(narration_wav and narration_wav.is_file())
+        has_music = bool(music_wav and music_wav.is_file())
 
-        if narration_wav and narration_wav.is_file():
+        if has_narr:
             inputs += ["-i", str(narration_wav)]
-            filter_parts.append(f"[{idx}:a]aresample=44100,volume=1.0[narr]")
-            mix_labels.append("[narr]")
+            if has_music:
+                filter_parts.append(f"[{idx}:a]aresample=44100,volume=1.15,asplit=2[narr_mix][narr_sc]")
+                mix_labels.append("[narr_mix]")
+            else:
+                filter_parts.append(f"[{idx}:a]aresample=44100,volume=1.15[narr]")
+                mix_labels.append("[narr]")
             idx += 1
 
-        if music_wav and music_wav.is_file():
+        if has_music:
             inputs += ["-i", str(music_wav)]
-            filter_parts.append(f"[{idx}:a]aresample=44100,volume={music_volume:.2f}[mus]")
+            if has_narr:
+                filter_parts.append(
+                    f"[{idx}:a]aresample=44100,volume={music_volume:.2f}[mus_raw];"
+                    "[mus_raw][narr_sc]sidechaincompress=threshold=0.03:ratio=6:attack=25:release=350[mus]"
+                )
+            else:
+                filter_parts.append(f"[{idx}:a]aresample=44100,volume={music_volume:.2f}[mus]")
             mix_labels.append("[mus]")
             idx += 1
 
         if sfx_wav and sfx_wav.is_file():
             inputs += ["-i", str(sfx_wav)]
-            filter_parts.append(f"[{idx}:a]aresample=44100,volume=0.35,adelay=120|120[sfx]")
+            filter_parts.append(f"[{idx}:a]aresample=44100,volume=0.32,adelay=120|120[sfx]")
             mix_labels.append("[sfx]")
             idx += 1
 
@@ -637,12 +692,12 @@ class AudioEngine:
             return {"ok": False, "error": "No valid audio tracks to mix"}
 
         if len(mix_labels) == 1:
-            fgraph = f"{';'.join(filter_parts)};{mix_labels[0]}loudnorm=I=-16:TP=-1.5:LRA=11[out]"
+            fgraph = f"{';'.join(filter_parts)};{mix_labels[0]}loudnorm=I=-14.0:TP=-1.0:LRA=9[out]"
         else:
             fgraph = (
                 f"{';'.join(filter_parts)};"
-                f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=longest:dropout_transition=2,"
-                "loudnorm=I=-16:TP=-1.5:LRA=11[out]"
+                f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=longest:normalize=0:dropout_transition=2,"
+                "loudnorm=I=-14.0:TP=-1.0:LRA=9[out]"
             )
 
         cmd = [ffmpeg, "-y", *inputs, "-filter_complex", fgraph, "-map", "[out]", "-ar", "44100", "-ac", "2"]
