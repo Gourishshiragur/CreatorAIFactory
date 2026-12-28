@@ -32,6 +32,7 @@ from app.services.audio_engine import AudioEngine
 from app.services.duration_planner import DurationPlanner, required_min_duration_for_category
 from app.services.production_profiles import build_scene_audio_plan, get_production_profile
 from app.services.github_academy import GitHubAcademyService
+from app.services.production_script import check_audio_quality, strip_non_spoken_directions
 from app.services.publishing_service import PublishingService, compute_publish_hash
 from app.services.qa_service import QualityAssuranceService
 from app.services.script_validator import parse_screenplay_sequences, strip_llm_chatter, validate_language_script
@@ -889,7 +890,19 @@ class VoiceTTSAgent(BaseAgent):
 
     def execute(self, payload: dict[str, Any], ctx: AgentContext) -> AgentResult:
         cfg = get_settings()
-        text = str(ctx.state.get("full_narration") or payload.get("text") or "Welcome to Creator AI Factory.")
+        raw_text = str(ctx.state.get("full_narration") or payload.get("text") or "")
+        # NEVER read camera directions, lighting notes, or visual scene descriptions aloud!
+        text = strip_non_spoken_directions(raw_text)
+        if not text:
+            est_dur = max(4.0, float(payload.get("duration_target_sec") or ctx.state.get("planned_duration_sec") or 8.0))
+            ctx.state["narration_path"] = ""
+            ctx.state["narration_duration"] = est_dur
+            ctx.state["lipsync_envelope"] = []
+            return AgentResult(
+                True,
+                {"tts_skipped": True, "reason": "No spoken narration lines after stripping visual/camera directions.", "estimated_duration_sec": est_dur},
+                "local_tool", "caif_no_spoken_narration", [],
+            )
         lang = str(payload.get("language") or "en")
         out_wav = cfg.media_dir / "audio" / f"narr_{(ctx.project_id or 'adhoc')[:8]}_{(ctx.job_id or 'run')[:6]}.wav"
         engine = AudioEngine()
@@ -1047,19 +1060,29 @@ class SoundDesignAgent(BaseAgent):
         cursor_sec = 0.6
         roles_used: list[str] = []
 
-        if lang == "hi" and piper_voices and segments:
+        narr_vol = float(payload.get("narration_volume", 1.15))
+        dlg_vol = float(payload.get("dialogue_volume", 1.25))
+        mus_vol = float(payload.get("music_volume", 0.20))
+        sfx_vol = float(payload.get("sfx_volume", 0.35))
+
+        if lang == "hi" and (piper_voices or bool(get_secret("GEMINI_API_KEY") or cfg.gemini_api_key)) and segments:
             import re
             deliveries = ["opening", "suspense", "ghost", "suspense", "chase", "revelation", "climax"]
+            narr_stems: list[dict[str, Any]] = []
+            dlg_stems: list[dict[str, Any]] = []
+            spoken_texts: list[str] = []
             for idx, seg in enumerate(segments):
-                line_text = str(seg.get("text") or "").strip()
+                raw_seg_text = str(seg.get("dialogue") or seg.get("text") or "").strip()
+                # NEVER read scene visual descriptions, camera angles, lighting, or SFX cues aloud!
+                line_text = strip_non_spoken_directions(raw_seg_text)
                 if not line_text:
                     continue
                 delivery = deliveries[min(idx, len(deliveries) - 1)] if is_horror else "neutral"
-                # Separate Layer 1 (deep baritone narrator storytelling) from Layer 2 (quoted character dialogue)
+                # Separate Layer 1 (dedicated narrator only when needed) from Layer 2 (quoted character dialogue)
                 parts = [p.strip() for p in re.split(r'([“"].*?[”"])', line_text) if p.strip()]
                 for p_idx, part in enumerate(parts):
                     is_quote = (part.startswith('"') and part.endswith('"')) or (part.startswith("“") and part.endswith("”"))
-                    clean_txt = part.strip('“”"').strip()
+                    clean_txt = strip_non_spoken_directions(part.strip('“”"').strip())
                     if not clean_txt:
                         continue
                     if is_quote:
@@ -1070,13 +1093,22 @@ class SoundDesignAgent(BaseAgent):
                     tts_res = engine.synthesize_hindi_best(clean_txt, seg_wav, voice_role=role, delivery=delivery if role == "narrator" else "neutral")
                     if tts_res.get("ok"):
                         dur = float(tts_res.get("duration_sec") or 2.5)
-                        stems.append({"path": str(seg_wav), "start_sec": cursor_sec, "volume": 1.18 if role == "narrator" else 1.24})
+                        entry = {"path": str(seg_wav), "start_sec": cursor_sec, "volume": 1.0}
+                        if role == "narrator":
+                            narr_stems.append(entry)
+                        else:
+                            dlg_stems.append(entry)
+                        stems.append(entry)
                         roles_used.append(role)
+                        spoken_texts.append(clean_txt)
                         cursor_sec += dur + (0.75 if is_quote else 0.55)
             ctx.state["voice_language_match"] = len(roles_used) > 0
             total_dur = max(cursor_sec + 1.5, float(ctx.state.get("planned_duration_sec") or 0.0) if payload.get("duration_mode") == "custom_exact" else cursor_sec + 1.5)
-            if mus and mus.is_file():
-                stems.append({"path": str(mus), "start_sec": 0.0, "volume": 0.24})
+            narr_bus = job_dir / "bus_narration.wav"
+            dlg_bus = job_dir / "bus_dialogue.wav"
+            sfx_bus = job_dir / "bus_sfx.wav"
+            has_narr_bus = bool(narr_stems and engine.mix_timeline_stems(narr_bus, narr_stems, total_dur).get("ok"))
+            has_dlg_bus = bool(dlg_stems and engine.mix_timeline_stems(dlg_bus, dlg_stems, total_dur).get("ok"))
             # Layered category SFX cues including distant railway train whistle
             sfx_kinds = (
                 [("train_rumble", 0.0, 0.30, min(14.0, total_dur)), ("train_whistle", min(6.0, total_dur * 0.14), 0.38, 4.2),
@@ -1086,19 +1118,45 @@ class SoundDesignAgent(BaseAgent):
                 if is_horror
                 else [("whoosh", 0.2, 0.35, 0.45), ("chime", max(1.0, total_dur - 1.5), 0.35, 0.65)]
             )
+            sfx_stems: list[dict[str, Any]] = []
             for s_idx, (kind, at_s, vol, s_dur) in enumerate(sfx_kinds):
                 sp = job_dir / f"sfx_{s_idx:02d}_{kind}.wav"
                 engine.generate_procedural_sfx(sp, kind=kind, duration_override=s_dur)
-                stems.append({"path": str(sp), "start_sec": at_s, "volume": vol})
-            res = engine.mix_timeline_stems(mixed_path, stems=stems, total_duration_sec=total_dur)
+                sfx_stems.append({"path": str(sp), "start_sec": at_s, "volume": vol})
+            has_sfx_bus = bool(sfx_stems and engine.mix_timeline_stems(sfx_bus, sfx_stems, total_dur).get("ok"))
+            res = engine.mix_four_bus_audio(
+                mixed_path,
+                narration_wav=narr_bus if has_narr_bus else None,
+                dialogue_wav=dlg_bus if has_dlg_bus else None,
+                music_wav=mus if mus and mus.is_file() else None,
+                sfx_wav=sfx_bus if has_sfx_bus else None,
+                narration_volume=narr_vol,
+                dialogue_volume=dlg_vol,
+                music_volume=mus_vol,
+                sfx_volume=sfx_vol,
+                target_duration=total_dur,
+            )
             ctx.state["narration_duration"] = round(total_dur, 2)
+            if res.get("ok"):
+                ctx.state["audio_qc"] = check_audio_quality(mixed_path, expected_text=" ".join(spoken_texts), language="hi")
         else:
-            # English/default single narration + category SFX + music bed
+            # English/default single narration + category SFX + music bed (independent 4-bus mixer + ducking)
             narr = Path(ctx.state["narration_path"]) if ctx.state.get("narration_path") else None
             sfx_path = cfg.media_dir / "audio" / f"sfx_{(ctx.project_id or 'adhoc')[:8]}.wav"
             sfx_kind = "horror_impact" if is_horror else ("chime" if "kids" in cat_id else "whoosh")
             engine.generate_procedural_sfx(sfx_path, kind=sfx_kind)
-            res = engine.mix_audio_tracks(mixed_path, narration_wav=narr, music_wav=mus, sfx_wav=sfx_path, music_volume=0.22)
+            res = engine.mix_four_bus_audio(
+                mixed_path,
+                narration_wav=narr if narr and narr.is_file() else None,
+                music_wav=mus if mus and mus.is_file() else None,
+                sfx_wav=sfx_path if sfx_path.is_file() else None,
+                narration_volume=narr_vol,
+                dialogue_volume=dlg_vol,
+                music_volume=mus_vol,
+                sfx_volume=sfx_vol,
+            )
+            if res.get("ok"):
+                ctx.state["audio_qc"] = check_audio_quality(mixed_path, language=lang)
             stems = [{"path": str(sfx_path), "start_sec": 0.1}]
 
         if not res.get("ok"):

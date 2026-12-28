@@ -101,3 +101,18 @@ def test_four_bus_mix_and_audio_quality_check(tmp_path: Path):
     assert qc["is_audible"] is True
     assert qc["clipping_risk"] is False
     assert qc["hindi_validation"]["script_valid"] is True
+
+
+def test_voice_agent_skips_pure_visual_camera_directions():
+    from app.agents.base import AgentContext
+    from app.agents.registry import VoiceTTSAgent
+
+    agent = VoiceTTSAgent()
+    ctx = AgentContext(
+        db=None, workspace_id="ws", project_id="p1", job_id="j1",
+        state={"full_narration": "CAMERA: Slow zoom.\nVISUAL: Foggy railway platform.\nSFX: Train whistle."},
+    )
+    res = agent.execute({"language": "hi", "category": "horror"}, ctx)
+    assert res.ok is True
+    assert res.output.get("tts_skipped") is True
+    assert ctx.state["narration_path"] == ""
