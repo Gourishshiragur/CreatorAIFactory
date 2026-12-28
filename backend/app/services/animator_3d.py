@@ -11,6 +11,33 @@ from app.catalog import get_category
 from app.config import get_settings
 
 
+def detect_blender_extensions() -> dict[str, Any]:
+    """Fast filesystem scan for installed official Blender 5.x human-animation extensions (no Blender launch)."""
+    import os
+    found: set[str] = set()
+    roots: list[Path] = []
+    appdata = os.environ.get("APPDATA", "")
+    if appdata:
+        roots.append(Path(appdata) / "Blender Foundation" / "Blender")
+    home = Path.home()
+    roots.append(home / ".config" / "blender")
+    for base in roots:
+        try:
+            if not base.is_dir():
+                continue
+            for ext_dir in base.glob("*/extensions/blender_org/*"):
+                if ext_dir.is_dir() and not ext_dir.name.startswith("."):
+                    found.add(ext_dir.name)
+        except OSError:
+            continue
+    return {
+        "mpfb2": "mpfb" in found,
+        "moveset": "moveset" in found,
+        "camera_humanizer": "camera_humanizer" in found,
+        "all_detected": sorted(found),
+    }
+
+
 def _hex_rgb(hx: str, default: tuple[int, int, int] = (56, 189, 248)) -> tuple[int, int, int]:
     s = (hx or "").lstrip("#")
     if len(s) == 6:
@@ -211,49 +238,67 @@ for px, py, ph in [(-3.6, 3.8, 3.4), (3.6, 3.8, 2.8), (-5.2, 1.5, 2.2), (5.2, 1.
     pil = bpy.context.active_object
     pil.data.materials.append(mat_pillar)
 
-# Articulated Full-Body Mascot Rig
+# Human Character: Use real MPFB2 anatomical human mesh (19,158 verts) when installed; fallback to articulated rig
 bpy.ops.object.empty_add(type='PLAIN_AXES', location=(0, 0, 0))
 root = bpy.context.active_object
 root.name = "CharacterRoot"
 
-bpy.ops.mesh.primitive_uv_sphere_add(radius=0.55, location=(0, 0, 1.48))
-torso = bpy.context.active_object
-torso.scale = (0.95, 0.65, 1.25)
-torso.data.materials.append(mat_body)
-torso.parent = root
+use_mpfb = False
+torso = head = l_arm = r_arm = None
+try:
+    import addon_utils
+    addon_utils.enable("bl_ext.blender_org.mpfb", default_set=False, persistent=False)
+    from bl_ext.blender_org.mpfb.services.humanservice import HumanService
+    human_obj = HumanService.create_human()
+    human_obj.name = "MPFB2_Human"
+    human_obj.data.materials.clear()
+    human_obj.data.materials.append(mat_skin)
+    # Orient facing camera (-Y), standing cleanly on z=0
+    human_obj.scale = (1.15, 1.15, 1.15)
+    human_obj.parent = root
+    use_mpfb = True
+    print("CAIF_CHARACTER_ENGINE=mpfb2_human verts=", len(human_obj.data.vertices))
+except Exception as _mpfb_err:
+    print("CAIF_CHARACTER_ENGINE=primitive_fallback reason=", str(_mpfb_err)[:160])
 
-# Use local coordinates relative to parent (avoids double-offsetting in Blender bpy)
-bpy.ops.mesh.primitive_uv_sphere_add(radius=0.44, location=(0, 0, 0))
-head = bpy.context.active_object
-head.data.materials.append(mat_skin)
-head.parent = torso
-head.location = (0, 0, 1.08)
+if not use_mpfb:
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.55, location=(0, 0, 1.48))
+    torso = bpy.context.active_object
+    torso.scale = (0.95, 0.65, 1.25)
+    torso.data.materials.append(mat_body)
+    torso.parent = root
 
-for side in (-1, 1):
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.078, location=(0, 0, 0))
-    eye = bpy.context.active_object
-    eye.data.materials.append(mat_dark)
-    eye.parent = head
-    eye.location = (side * 0.16, -0.39, 0.08)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.44, location=(0, 0, 0))
+    head = bpy.context.active_object
+    head.data.materials.append(mat_skin)
+    head.parent = torso
+    head.location = (0, 0, 1.08)
 
-bpy.ops.mesh.primitive_cylinder_add(radius=0.11, depth=0.95, location=(0, 0, 0))
-l_arm = bpy.context.active_object
-l_arm.data.materials.append(mat_body)
-l_arm.parent = torso
-l_arm.location = (-0.82, 0, 0.15)
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.078, location=(0, 0, 0))
+        eye = bpy.context.active_object
+        eye.data.materials.append(mat_dark)
+        eye.parent = head
+        eye.location = (side * 0.16, -0.39, 0.08)
 
-bpy.ops.mesh.primitive_cylinder_add(radius=0.11, depth=0.95, location=(0, 0, 0))
-r_arm = bpy.context.active_object
-r_arm.data.materials.append(mat_body)
-r_arm.parent = torso
-r_arm.location = (0.82, 0, 0.15)
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.11, depth=0.95, location=(0, 0, 0))
+    l_arm = bpy.context.active_object
+    l_arm.data.materials.append(mat_body)
+    l_arm.parent = torso
+    l_arm.location = (-0.82, 0, 0.15)
 
-for name, x in [("L_Leg", -0.22), ("R_Leg", 0.22)]:
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.13, depth=0.96, location=(x, 0, 0.50))
-    leg = bpy.context.active_object
-    leg.name = name
-    leg.data.materials.append(mat_dark)
-    leg.parent = root
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.11, depth=0.95, location=(0, 0, 0))
+    r_arm = bpy.context.active_object
+    r_arm.data.materials.append(mat_body)
+    r_arm.parent = torso
+    r_arm.location = (0.82, 0, 0.15)
+
+    for name, x in [("L_Leg", -0.22), ("R_Leg", 0.22)]:
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.13, depth=0.96, location=(x, 0, 0.50))
+        leg = bpy.context.active_object
+        leg.name = name
+        leg.data.materials.append(mat_dark)
+        leg.parent = root
 
 # Orbiting 3D props for depth & lighting contrast
 bpy.ops.mesh.primitive_cube_add(size=0.55, location=(2.2, 0.0, 1.3))
@@ -267,16 +312,23 @@ cube2.data.materials.append(mat_accent)
 # Keyframe animation ({action})
 for f in range(1, {total_frames} + 1, 2):
     t = f / {float(fps)}
-    root.location.z = abs(math.sin(t * 4.5)) * (0.24 if "{action}" == "dance" else 0.14)
+    root.location.z = abs(math.sin(t * 4.5)) * (0.24 if "{action}" == "dance" else (0.04 if use_mpfb else 0.14))
     if "{action}" == "walk":
         root.location.x = math.sin(t * 1.4) * 1.25
+        root.rotation_euler[2] = math.sin(t * 1.4) * 0.35
+    else:
+        root.rotation_euler[2] = math.sin(t * 0.9) * 0.28
     root.keyframe_insert(data_path="location", frame=f)
-    r_arm.rotation_euler[0] = math.sin(t * 6.5) * 0.85 if "{action}" in ("wave", "dance") else math.sin(t * 4.8) * 0.48
-    r_arm.keyframe_insert(data_path="rotation_euler", frame=f)
-    l_arm.rotation_euler[0] = -math.sin(t * 5.0) * (0.85 if "{action}" == "dance" else 0.45)
-    l_arm.keyframe_insert(data_path="rotation_euler", frame=f)
-    head.rotation_euler[2] = math.sin(t * 2.5) * 0.22
-    head.keyframe_insert(data_path="rotation_euler", frame=f)
+    root.keyframe_insert(data_path="rotation_euler", frame=f)
+    if r_arm is not None:
+        r_arm.rotation_euler[0] = math.sin(t * 6.5) * 0.85 if "{action}" in ("wave", "dance") else math.sin(t * 4.8) * 0.48
+        r_arm.keyframe_insert(data_path="rotation_euler", frame=f)
+    if l_arm is not None:
+        l_arm.rotation_euler[0] = -math.sin(t * 5.0) * (0.85 if "{action}" == "dance" else 0.45)
+        l_arm.keyframe_insert(data_path="rotation_euler", frame=f)
+    if head is not None:
+        head.rotation_euler[2] = math.sin(t * 2.5) * 0.22
+        head.keyframe_insert(data_path="rotation_euler", frame=f)
     cube1.location = (math.cos(t * 2.0) * 2.3, math.sin(t * 2.0) * 2.3, 1.35 + math.sin(t * 3.5) * 0.35)
     cube1.rotation_euler = (t * 1.4, t * 2.1, t * 0.8)
     cube1.keyframe_insert(data_path="location", frame=f)

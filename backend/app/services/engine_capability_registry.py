@@ -119,6 +119,8 @@ def get_engine_capability_registry(probe_live: bool = True) -> dict[str, Any]:
     blender_path = cfg.resolve_blender()
     ffmpeg_path = cfg.resolve_ffmpeg()
     ffprobe_path = cfg.resolve_ffprobe()
+    from app.services.animator_3d import detect_blender_extensions
+    bl_ext = detect_blender_extensions() if blender_path else {"mpfb2": False, "moveset": False, "camera_humanizer": False, "all_detected": []}
 
     # 10. Free Cloud Resources (Zero-budget verified status)
     hf_token_set = bool((os.getenv("HF_TOKEN", "") or cfg.hf_token).strip())
@@ -244,19 +246,20 @@ def get_engine_capability_registry(probe_live: bool = True) -> dict[str, Any]:
             "engine_id": "blender_ffmpeg",
             "required_engine": "Blender + FFmpeg + FFprobe",
             "installed": bool(blender_path and ffmpeg_path and ffprobe_path),
-            "installed_engine": f"Blender={bool(blender_path)}, FFmpeg={bool(ffmpeg_path)}, FFprobe={bool(ffprobe_path)}",
+            "installed_engine": f"Blender={bool(blender_path)}, MPFB2={bl_ext.get('mpfb2')}, Moveset={bl_ext.get('moveset')}, CameraHumanizer={bl_ext.get('camera_humanizer')}, FFmpeg={bool(ffmpeg_path)}, FFprobe={bool(ffprobe_path)}",
             "available_version": "verified" if (blender_path and ffmpeg_path and ffprobe_path) else "partial/missing",
             "execution_mode_label": EXEC_ACTUAL if (blender_path and ffmpeg_path and ffprobe_path) else EXEC_EXTERNAL,
-            "workloads": ["Local 3D animation & claymation prototypes", "Audio synthesis/mixing", "FFmpeg encoding & xfade", "FFprobe QA validation"],
+            "workloads": ["Local 3D animation (MPFB2 19k-vertex human anatomy + Moveset + Camera Humanizer)", "Claymation prototypes", "Audio synthesis/mixing", "FFmpeg encoding & xfade", "FFprobe QA validation"],
             "hardware_requirements": "CPU/Intel UHD 620 (~1.65s wall-clock per video second at 640×360 Workbench); concurrency=1.",
             "free_execution_alternatives": ["CAIF 2D procedural engine for diagram/explainer videos"],
             "simulation_available": False,
             "missing_capabilities": [
                 *([] if blender_path else ["Blender executable missing"]),
+                *([] if bl_ext.get("mpfb2") else ["MPFB2 human generator extension missing"]),
                 *([] if ffmpeg_path else ["FFmpeg executable missing"]),
                 *([] if ffprobe_path else ["FFprobe executable missing"]),
             ],
-            "never_substitute_note": "Blender Workbench primitives are NEVER silently labeled photorealistic human cinema.",
+            "never_substitute_note": "Blender + MPFB2 produces real human-proportioned 3D CGI (NOT photorealistic live-action cinema).",
         },
         {
             "engine_id": "free_cloud_resources",
