@@ -1559,14 +1559,14 @@ def generate_tts(body: TTSIn, db: Session = Depends(get_db)):
     use_hindi_piper = body.language.lower().startswith("hi") or has_devanagari
     engine = AudioEngine()
     if use_hindi_piper:
-        res = engine.synthesize_tts_piper(body.text, out_wav, voice_role=body.voice_role or "man")
+        res = engine.synthesize_hindi_best(body.text, out_wav, voice_role=body.voice_role or "narrator")
         if not res.get("ok"):
             raise HTTPException(
                 status_code=503,
-                detail=f"Hindi Voice: Unavailable — {res.get('error', 'Piper Hindi synthesis failed')}. Refusing to substitute English SAPI5.",
+                detail=f"Hindi Voice: Unavailable — {res.get('error', 'Hindi TTS synthesis failed')}. Refusing to substitute English SAPI5.",
             )
-        prov = "piper_tts_hindi"
-        lic = "mit_piper_onnx"
+        prov = str(res.get("provider") or "piper_tts_hindi")
+        lic = "google_gemini_free_tier" if prov == "gemini_free_tts" else "mit_piper_onnx"
     else:
         res = engine.synthesize_tts_sapi5(body.text, out_wav, rate=body.rate, voice_hint=body.voice_hint)
         if not res.get("ok"):
@@ -1581,7 +1581,16 @@ def generate_tts(body: TTSIn, db: Session = Depends(get_db)):
     db.add(asset)
     db.commit()
     db.refresh(asset)
-    return {"ok": True, "provider": prov, "model": res.get("model", ""), "voice_role": res.get("voice_role", ""), "asset": _serialize_asset(asset)}
+    return {
+        "ok": True,
+        "provider": prov,
+        "model": res.get("model", ""),
+        "voice_name": res.get("voice_name", ""),
+        "voice_role": res.get("voice_role", ""),
+        "fallback_from": res.get("fallback_from", ""),
+        "fallback_reason": res.get("fallback_reason", ""),
+        "asset": _serialize_asset(asset),
+    }
 
 
 @router.post("/audio/music")

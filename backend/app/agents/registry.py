@@ -25,6 +25,7 @@ from app.database.models import (
 )
 from app.providers.hardware import get_system_resources
 from app.providers.llm_router import LLMRouter, get_provider_catalog
+from app.providers.secrets_and_policy import get_secret
 from app.services.animator_2d import Procedural2DAnimator
 from app.services.animator_3d import Blender3DAnimator
 from app.services.audio_engine import AudioEngine
@@ -899,17 +900,18 @@ class VoiceTTSAgent(BaseAgent):
         voice_license = "windows_system_tts"
         if lang == "hi":
             piper_hi = engine.list_piper_hindi_voices()
-            if piper_hi:
+            gem_hi = bool(get_secret("GEMINI_API_KEY") or cfg.gemini_api_key)
+            if piper_hi or gem_hi:
                 cat_low = str(payload.get("category") or "").lower()
                 is_dark_story = any(k in cat_low for k in ("horror", "thriller", "mystery", "suspense"))
-                res = engine.synthesize_tts_piper(
+                res = engine.synthesize_hindi_best(
                     text, out_wav,
                     voice_role="narrator" if is_dark_story else "man",
                     delivery="opening" if is_dark_story else "neutral",
                 )
                 voice_lang_match = bool(res.get("ok"))
-                voice_provider_used = "piper_tts_hindi"
-                voice_license = "mit_piper_onnx"
+                voice_provider_used = str(res.get("provider") or "piper_tts_hindi")
+                voice_license = "google_gemini_free_tier" if voice_provider_used == "gemini_free_tts" else "mit_piper_onnx"
                 ctx.state["voice_language_match"] = voice_lang_match
             else:
                 hi_voices = [v for v in available_voices if "hi-in" in str(v.get("culture", "")).lower() or "hindi" in str(v.get("name", "")).lower()]
@@ -1065,7 +1067,7 @@ class SoundDesignAgent(BaseAgent):
                     else:
                         role = "narrator" if is_horror else "man"
                     seg_wav = job_dir / f"dlg_{idx + 1:02d}_{p_idx + 1}_{role}.wav"
-                    tts_res = engine.synthesize_tts_piper(clean_txt, seg_wav, voice_role=role, delivery=delivery if role == "narrator" else "neutral")
+                    tts_res = engine.synthesize_hindi_best(clean_txt, seg_wav, voice_role=role, delivery=delivery if role == "narrator" else "neutral")
                     if tts_res.get("ok"):
                         dur = float(tts_res.get("duration_sec") or 2.5)
                         stems.append({"path": str(seg_wav), "start_sec": cursor_sec, "volume": 1.18 if role == "narrator" else 1.24})

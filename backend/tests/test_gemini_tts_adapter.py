@@ -89,3 +89,23 @@ def test_gemini_tts_429_quota_handling(tmp_path: Path):
     assert res["ok"] is False
     assert res["status_code"] == 429
     assert "quota" in res["error"].lower()
+
+
+def test_gemini_free_tts_listed_in_provider_catalog():
+    from app.providers.registry import get_provider_catalog
+
+    ids = {p.provider_id: p for p in get_provider_catalog(None)}
+    assert "gemini_free_tts" in ids
+    assert ids["gemini_free_tts"].capability == "tts"
+    assert ids["gemini_free_tts"].requires_billing is False
+    assert ids["gemini_free_tts"].tier == "limited_free"
+
+
+def test_production_callers_route_through_synthesize_hindi_best():
+    root = Path(__file__).resolve().parents[1] / "app"
+    reg_txt = (root / "agents" / "registry.py").read_text(encoding="utf-8")
+    routes_txt = (root / "api" / "routes.py").read_text(encoding="utf-8")
+    assert "engine.synthesize_hindi_best(" in reg_txt
+    assert "engine.synthesize_tts_piper(" not in reg_txt
+    assert "engine.synthesize_hindi_best(" in routes_txt
+    assert "engine.synthesize_tts_piper(" not in routes_txt

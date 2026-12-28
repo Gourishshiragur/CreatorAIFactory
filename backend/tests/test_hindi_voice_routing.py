@@ -50,7 +50,7 @@ def test_hindi_tts_failure_never_falls_back_to_sapi5(monkeypatch):
     monkeypatch.setattr(
         AudioEngine,
         "synthesize_tts_piper",
-        lambda self, text, output_wav, voice_role="man": {"ok": False, "error": "forced piper error"},
+        lambda self, text, output_wav, voice_role="man", delivery="neutral": {"ok": False, "error": "forced piper error"},
     )
     client = TestClient(app)
     r = client.post("/api/audio/tts", json={"text": "नमस्ते दुनिया", "language": "hi"})
