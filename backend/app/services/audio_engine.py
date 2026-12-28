@@ -947,11 +947,30 @@ class AudioEngine:
         output_wav: Path,
         voice_role: str = "narrator",
         delivery: str = "opening",
+        allow_local_fallback: bool | None = None,
     ) -> dict[str, Any]:
-        """Try free-tier Gemini expressive Hindi TTS first when GEMINI_API_KEY is configured; fallback to clean offline Piper."""
+        """Try free-tier cloud Gemini 3.8 TTS first.
+
+        When `CAIF_PREFER_CLOUD_FREE_ONLY=true` (default), returns an honest BLOCKED response
+        instead of silently downgrading to lower-quality local laptop Piper TTS unless
+        `allow_local_fallback=True` is explicitly passed.
+        """
+        if allow_local_fallback is None:
+            allow_local_fallback = not bool(self.cfg.caif_prefer_cloud_free_only)
         gem = self.synthesize_tts_gemini(text, output_wav, voice_role=voice_role, delivery=delivery)
         if gem.get("ok"):
             return gem
+        if not allow_local_fallback:
+            return {
+                "ok": False,
+                "blocked": True,
+                "provider": "gemini_free_tts",
+                "model": gem.get("model", "gemini-3.8-flash-tts"),
+                "error": (
+                    f"{gem.get('error', 'Gemini free-tier TTS unavailable')} "
+                    "(Local laptop Piper disabled under cloud-free-only policy; pass allow_local_fallback=true to opt in.)"
+                ),
+            }
         pip = self.synthesize_tts_piper(text, output_wav, voice_role=voice_role, delivery=delivery)
         if pip.get("ok"):
             pip["fallback_from"] = "gemini_free_tts"

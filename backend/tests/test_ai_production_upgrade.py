@@ -54,6 +54,20 @@ def test_capability_router_honest_zero_budget_enforcement():
     vid = route_capability("ai_video")
     assert vid["selected"] is None or vid["selected"]["provider_id"] != "blender_3d_local"
 
+    # Under default cloud_only=True, local low-quality laptop engines are skipped cleanly
+    loc = route_capability("local_3d_cgi", cloud_only=True)
+    assert loc["status"] == "BLOCKED"
+    assert loc["cloud_only"] is True
+    assert route_capability("local_3d_cgi", cloud_only=False)["selected"]["provider_id"] == "blender_3d_local"
+
+    # Without GEMINI_API_KEY, expressive TTS in cloud-only mode reports BLOCKED honestly (no silent Piper downgrade)
+    tts_cloud = route_capability("expressive_tts", cloud_only=True)
+    assert tts_cloud["cloud_only"] is True
+    if tts_cloud["selected"] is not None:
+        assert tts_cloud["selected"]["provider_id"].startswith("gemini_free")
+    else:
+        assert tts_cloud["status"] == "BLOCKED"
+
 
 def test_four_bus_mix_and_audio_quality_check(tmp_path: Path):
     ae = AudioEngine()

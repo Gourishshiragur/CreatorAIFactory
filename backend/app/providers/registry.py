@@ -397,37 +397,58 @@ def get_provider_catalog(db: Session | None = None) -> list[ProviderDescriptor]:
     ]
 
 
-def route_capability(task: str, db: Session | None = None, commercial_required: bool = True) -> dict[str, Any]:
+def route_capability(
+    task: str,
+    db: Session | None = None,
+    commercial_required: bool = True,
+    cloud_only: bool | None = None,
+) -> dict[str, Any]:
     """Capability-aware strict-₹0 provider router.
 
-    Evaluates output type, quality, character consistency, free quota, licensing,
-    cost, and hardware/network availability. NEVER silently upgrades to a paid provider
-    and NEVER disguises a blocked capability as ready.
+    When `cloud_only` is True (default via `CAIF_PREFER_CLOUD_FREE_ONLY=true`),
+    CAIF refuses to silently fall back to low-quality local laptop CPU rendering
+    (Blender primitives / offline Piper / local Ollama) and honestly reports BLOCKED
+    with exact free-cloud setup guidance until a free cloud key/GPU is configured.
     """
+    cfg = get_settings()
+    if cloud_only is None:
+        cloud_only = bool(cfg.caif_prefer_cloud_free_only)
     catalog = {p.provider_id: p for p in get_provider_catalog(db)}
     task_low = (task or "").strip().lower()
 
     routes: dict[str, dict[str, Any]] = {
         "expressive_tts": {
-            "order": ["gemini_free_tts", "gemini_free_lite_tts", "piper_tts_hindi"],
-            "goal": "Expressive Hindi/multilingual narration with pauses and style control",
-            "honest_fallback": "Uses local MIT-licensed Piper ONNX (`hi_IN-rohan-medium`/`priyamvada-medium`) when GEMINI_API_KEY is absent or HTTP 429.",
+            "order": ["gemini_free_tts", "gemini_free_lite_tts"] if cloud_only else ["gemini_free_tts", "gemini_free_lite_tts", "piper_tts_hindi"],
+            "goal": "Expressive Hindi/multilingual narration with pauses and style control (free cloud first)",
+            "honest_fallback": (
+                "Cloud-free-only mode active (laptop TTS disabled for quality). Add free GEMINI_API_KEY (no card) at https://aistudio.google.com/apikey to enable Gemini 3.8 Flash TTS."
+                if cloud_only
+                else "Uses local MIT-licensed Piper ONNX (`hi_IN-rohan-medium`/`priyamvada-medium`) when GEMINI_API_KEY is absent or HTTP 429."
+            ),
         },
         "efficient_tts": {
-            "order": ["gemini_free_lite_tts", "piper_tts_hindi", "windows_sapi5"],
-            "goal": "High-efficiency voice generation",
-            "honest_fallback": "Local offline Piper ONNX / Windows SAPI5 (English).",
+            "order": ["gemini_free_lite_tts", "gemini_free_tts"] if cloud_only else ["gemini_free_lite_tts", "piper_tts_hindi", "windows_sapi5"],
+            "goal": "High-efficiency voice generation (free cloud first)",
+            "honest_fallback": (
+                "Cloud-free-only mode active. Add free GEMINI_API_KEY (no card) at https://aistudio.google.com/apikey."
+                if cloud_only
+                else "Local offline Piper ONNX / Windows SAPI5 (English)."
+            ),
         },
         "multispeaker_dialogue": {
-            "order": ["gemini_free_tts", "piper_tts_hindi"],
-            "goal": "Multi-character conversation with distinct consistent voices",
-            "honest_fallback": "Per-turn local Piper (`rohan`/`priyamvada`) with distinct voice shaping and pause gaps.",
+            "order": ["gemini_free_tts"] if cloud_only else ["gemini_free_tts", "piper_tts_hindi"],
+            "goal": "Multi-character conversation with distinct consistent voices (free cloud first)",
+            "honest_fallback": (
+                "Cloud-free-only mode active (laptop TTS disabled). Add free GEMINI_API_KEY (no card) at https://aistudio.google.com/apikey for Gemini 3.8 multi-speaker dialogue."
+                if cloud_only
+                else "Per-turn local Piper (`rohan`/`priyamvada`) with distinct voice shaping and pause gaps."
+            ),
         },
         "ai_video": {
             "order": ["hf_zerogpu_video"],
-            "goal": "Genuine AI text-to-video / image-to-video (photorealistic human cinema)",
+            "goal": "Genuine AI text-to-video / image-to-video (free cloud GPU — laptop never used for low-quality renders)",
             "blocked_alternatives": ["gemini_video_paid (Veo 3.1: NO free API tier, ~$0.05-$0.60/s)", "runway_api", "luma_api", "kling_api"],
-            "honest_fallback": "Do NOT silently replace requested cinematic AI video with primitive Blender shapes. Use free HF_TOKEN or Kaggle/Colab GPU (LTX-Video/Wan 2.2), OR explicitly select `blender_3d_local` (MPFB2 CGI).",
+            "honest_fallback": "Laptop local rendering disabled under cloud-free-only policy. Use free HF_TOKEN (`https://huggingface.co/settings/tokens`, no card) and/or free Kaggle/Colab T4 GPU (LTX-Video / Wan 2.2).",
         },
         "native_audio_video": {
             "order": [],
@@ -436,9 +457,13 @@ def route_capability(task: str, db: Session | None = None, commercial_required: 
             "honest_fallback": "BLOCKED at ₹0 API tier — generate clip via `hf_zerogpu_video` (silent) and pair separately with `expressive_tts` + FFmpeg 4-bus mixer.",
         },
         "local_3d_cgi": {
-            "order": ["blender_3d_local", "caif_2d_animator"],
+            "order": [] if cloud_only else ["blender_3d_local", "caif_2d_animator"],
             "goal": "Local 3D human CGI animation (MPFB2 19k-vertex mesh + Moveset + Camera Humanizer)",
-            "honest_fallback": "CGI only — NOT photorealistic live-action cinema.",
+            "honest_fallback": (
+                "Disabled by default under cloud-free-only mode (`CAIF_PREFER_CLOUD_FREE_ONLY=true`) because laptop CPU/UHD 620 output is lower quality than free cloud AI video. Pass `cloud_only=false` to opt in explicitly."
+                if cloud_only
+                else "CGI only — NOT photorealistic live-action cinema."
+            ),
         },
         "real_singing": {
             "order": ["laps_diff_hindi_svs"],
@@ -475,6 +500,7 @@ def route_capability(task: str, db: Session | None = None, commercial_required: 
         "task": task_low,
         "goal": spec["goal"],
         "zero_budget_enforced": True,
+        "cloud_only": cloud_only,
         "commercial_required": commercial_required,
         "status": "READY" if selected else "BLOCKED",
         "selected": selected.to_dict() if selected else None,

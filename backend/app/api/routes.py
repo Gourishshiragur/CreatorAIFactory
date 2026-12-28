@@ -1594,9 +1594,14 @@ def generate_tts(body: TTSIn, db: Session = Depends(get_db)):
 
 
 @router.get("/providers/route")
-def route_provider_for_task(task: str, commercial_required: bool = True, db: Session = Depends(get_db)):
+def route_provider_for_task(
+    task: str,
+    commercial_required: bool = True,
+    cloud_only: bool | None = None,
+    db: Session = Depends(get_db),
+):
     from app.providers.registry import route_capability
-    return route_capability(task, db=db, commercial_required=commercial_required)
+    return route_capability(task, db=db, commercial_required=commercial_required, cloud_only=cloud_only)
 
 
 @router.post("/scripts/structure")

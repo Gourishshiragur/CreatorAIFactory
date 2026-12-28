@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     caif_env: str = "development"
     caif_zero_budget_mode: bool = True
     caif_allow_paid_providers: bool = False
+    caif_prefer_cloud_free_only: bool = True
     caif_allow_public_auto_publish: bool = False
     caif_host: str = "127.0.0.1"
     caif_port: int = 8000

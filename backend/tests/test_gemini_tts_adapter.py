@@ -18,7 +18,18 @@ def test_gemini_tts_missing_key_honest_fallback(tmp_path: Path):
         assert res["provider"] == "gemini_free_tts"
         assert "GEMINI_API_KEY" in res["error"]
 
-        best = ae.synthesize_hindi_best("रात का वक्त था।", out_wav, voice_role="narrator", delivery="opening")
+        blocked = ae.synthesize_hindi_best("रात का वक्त था।", out_wav, voice_role="narrator", delivery="opening")
+        assert blocked["ok"] is False
+        assert blocked["blocked"] is True
+        assert blocked["provider"] == "gemini_free_tts"
+
+        best = ae.synthesize_hindi_best(
+            "रात का वक्त था।",
+            out_wav,
+            voice_role="narrator",
+            delivery="opening",
+            allow_local_fallback=True,
+        )
         assert best["ok"] is True
         assert best["provider"] == "piper_tts_hindi"
         assert best["fallback_from"] == "gemini_free_tts"
