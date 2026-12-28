@@ -11,6 +11,7 @@ def get_all_lessons() -> list[dict]:
     from .modules_de_10_13 import LESSONS_DE_10_13
     from .modules_genai_14_17 import LESSONS_GENAI_14_17
     from .modules_agentic_18_24 import LESSONS_AGENTIC_18_24
+    from .modules_prod_configs import LESSONS_PROD_CONFIGS
 
     lessons = [
         *LESSONS_DE_1_4,
@@ -18,5 +19,6 @@ def get_all_lessons() -> list[dict]:
         *LESSONS_DE_10_13,
         *LESSONS_GENAI_14_17,
         *LESSONS_AGENTIC_18_24,
+        *LESSONS_PROD_CONFIGS,
     ]
     return sorted(lessons, key=lambda x: (x["module_number"], x["lesson_number"]))
