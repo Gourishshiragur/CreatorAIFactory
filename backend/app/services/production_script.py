@@ -343,8 +343,28 @@ def build_director_shot_pack(
     - Locked Character & World Bible repeated verbatim for visual consistency.
     - Strictly >= min_total_sec (default 180s / 3 min) for cinematic stories.
     """
+    # Strip trailing non-story production spec sections (e.g. "## VISUAL AND ANIMATION REQUIREMENTS", "## 4. AUDIO")
+    story_only_lines: list[str] = []
+    for ln in (raw_text or "").splitlines():
+        low = ln.strip().lower()
+        if low.startswith("#") and any(
+            k in low for k in (
+                "visual and animation", "audio requirements", "audio and voice",
+                "cinematic direction", "production and validation", "final quality",
+                "continuity – important", "continuity - important",
+            )
+        ):
+            # Stop at trailing meta sections once we've already captured story content
+            if len(story_only_lines) > 15 and not any(s in low for s in ("scene ", "final shot", "continuity")):
+                break
+            continue
+        if low.startswith("avoid:") or low.startswith("negative:") or low.startswith("final quality target:"):
+            continue
+        story_only_lines.append(ln)
+    clean_story_text = "\n".join(story_only_lines).strip() or raw_text
+
     structured = structure_production_script(
-        raw_text=raw_text,
+        raw_text=clean_story_text,
         category=category,
         language=language,
         default_scene_duration_sec=float(clip_duration_sec),
@@ -352,6 +372,7 @@ def build_director_shot_pack(
     clip_dur = max(4.0, min(12.0, float(clip_duration_sec)))
     is_horror = any(k in category.lower() for k in ("horror", "thrill", "ghost", "mystery"))
     min_shots = max(1, int((float(min_total_sec) + clip_dur - 0.01) // clip_dur))
+    max_shots = max(min_shots + 8, int(body_max_shots)) if (body_max_shots := 36) else 36
 
     # Build a locked Character & World Bible line
     if is_horror:
@@ -369,17 +390,29 @@ def build_director_shot_pack(
         lighting_default = "motivated cinematic natural lighting, rich dynamic shadows, shallow depth of field, filmic color grade"
         ambient_default = "natural location ambience matching the environment, clean speech presence"
 
-    # Collect ordered beats (dialogue + narrator lines grouped by scene_index)
+    # Keep ALL dialogue beats; group narrator beats compactly (at most 1 concise VO beat per scene unless short)
     beats: list[dict[str, Any]] = []
     by_scene: dict[int, list[dict[str, Any]]] = {}
     for n in structured.get("narrator_script", []):
-        by_scene.setdefault(int(n["scene_index"]), []).append({"kind": "narrator", "speaker": "Narrator", "role": "narrator", "text": n["text"], "emotion": n.get("delivery", "suspense")})
+        txt = str(n["text"]).strip()
+        if not txt or len(txt) < 6:
+            continue
+        # Prefer actual Hindi/spoken script lines over English stage notes in Hindi stories
+        if language.lower().startswith("hi") and not any("\u0900" <= ch <= "\u097F" for ch in txt):
+            continue
+        by_scene.setdefault(int(n["scene_index"]), []).append({"kind": "narrator", "speaker": "Narrator", "role": "narrator", "text": txt, "emotion": n.get("delivery", "suspense")})
     for d in structured.get("character_dialogue", []):
-        by_scene.setdefault(int(d["scene_index"]), []).append({"kind": "dialogue", "speaker": d.get("speaker", "Character"), "role": d.get("voice_role", "man"), "text": d["text"], "emotion": d.get("emotion", "fearful")})
+        txt = str(d["text"]).strip()
+        if not txt:
+            continue
+        if language.lower().startswith("hi") and not any("\u0900" <= ch <= "\u097F" for ch in txt):
+            continue
+        by_scene.setdefault(int(d["scene_index"]), []).append({"kind": "dialogue", "speaker": d.get("speaker", "Character"), "role": d.get("voice_role", "man"), "text": txt, "emotion": d.get("emotion", "fearful")})
 
     for sc_idx in sorted(by_scene.keys()):
         for item in by_scene[sc_idx]:
             beats.append({"scene_index": sc_idx, **item})
+    beats = beats[:max_shots]
 
     # Fallback if text had no clear beats
     if not beats and (raw_text or "").strip():
