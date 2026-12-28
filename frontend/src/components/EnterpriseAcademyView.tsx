@@ -41,53 +41,53 @@ type AcademySection =
 const TOP_TABS: { id: string; label: string; defaultSection: AcademySection; items: { id: AcademySection; label: string }[] }[] = [
   {
     id: 'learn',
-    label: '1 · Learn (24 Modules)',
+    label: 'Learn',
     defaultSection: 'home',
     items: [
-      { id: 'home', label: 'Guided 2-Hr Session' },
+      { id: 'home', label: 'Start Here' },
       { id: 'de', label: 'Data Eng (1–13)' },
       { id: 'genai', label: 'GenAI (14–17)' },
-      { id: 'agentic', label: 'Agentic & MCP (18–24)' },
+      { id: 'agentic', label: 'Agentic AI (18–24)' },
     ],
   },
   {
     id: 'animations',
-    label: '2 · Animations',
+    label: 'Animations',
     defaultSection: 'animations',
     items: [
-      { id: 'animations', label: 'Interactive Architecture Diagrams' },
+      { id: 'animations', label: 'Diagrams' },
     ],
   },
   {
     id: 'labs',
-    label: '3 · Labs & Engines',
+    label: 'Labs',
     defaultSection: 'sql_lab',
     items: [
-      { id: 'sql_lab', label: 'SQL / Python / Simulators' },
-      { id: 'coverage', label: '10-Engine Registry & Matrix' },
+      { id: 'sql_lab', label: 'SQL & Python Labs' },
+      { id: 'coverage', label: 'Engines' },
     ],
   },
   {
     id: 'incidents',
-    label: '4 · Incidents & Agents',
+    label: 'Incidents',
     defaultSection: 'incidents',
     items: [
-      { id: 'incidents', label: 'Incident Library' },
-      { id: 'journal', label: 'CAIF Agent Experience' },
-      { id: 'simulator', label: 'Incident Simulator' },
-      { id: 'adrs', label: 'ADRs' },
-      { id: 'source', label: 'CAIF Source Explorer' },
+      { id: 'incidents', label: 'Real Incidents' },
+      { id: 'simulator', label: 'Simulator' },
+      { id: 'journal', label: 'Agent Logs' },
+      { id: 'adrs', label: 'Decisions (ADRs)' },
+      { id: 'source', label: 'Source Code' },
     ],
   },
   {
     id: 'progress',
-    label: '5 · Progress & Design',
+    label: 'Progress',
     defaultSection: 'competencies',
     items: [
-      { id: 'competencies', label: 'Competencies' },
-      { id: 'design', label: 'Design Challenges' },
-      { id: 'progress', label: 'My Learning' },
-      { id: 'github_cases', label: 'GitHub Case Studies' },
+      { id: 'competencies', label: 'Skills' },
+      { id: 'design', label: 'Design Practice' },
+      { id: 'progress', label: 'Saved & Done' },
+      { id: 'github_cases', label: 'GitHub Repos' },
     ],
   },
 ];
@@ -216,10 +216,10 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <GraduationCap size={18} color="#38bdf8" /> Enterprise Data Engineering, GenAI &amp; Agentic AI Architect Academy
+              <GraduationCap size={18} color="#38bdf8" /> Architect Academy
             </h3>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 12.5 }}>
-              24 structured modules · Production incident library · Live CAIF agent experience journal · Real ADRs · Source code explorer · GitHub case studies.
+              Learn Data Engineering, Azure, ADF, Databricks, GenAI &amp; Agentic AI at your own pace — start with any module, no locks.
             </p>
           </div>
           <span className="badge ok">₹0 Local Academy</span>

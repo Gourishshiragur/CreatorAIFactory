@@ -30,7 +30,7 @@ export function OverviewView({ overview, onNavigate, onRefresh }: { overview: Ov
   return (
     <div>
       <div className="grid-4">
-        <div className="card"><div className="kpi-lbl">Content Projects</div><div className="kpi-val">{k.projects_total ?? 0}</div><div className="muted">QA Pass Rate: {k.qa_pass_rate !== null ? `${k.qa_pass_rate}%` : 'No QA runs yet'}</div></div>
+        <div className="card"><div className="kpi-lbl">Generated Videos</div><div className="kpi-val">{(k as any).ready_videos_count ?? 0}</div><div className="muted">Projects: {k.projects_total ?? 0} · QA: {k.qa_pass_rate !== null ? `${k.qa_pass_rate}%` : '—'}</div></div>
         <div className="card"><div className="kpi-lbl">Active / Pending Jobs</div><div className="kpi-val">{(k.jobs_running ?? 0) + (k.jobs_pending ?? 0)}</div><div className="muted">Waiting: {k.jobs_waiting ?? 0} · Failed: {k.jobs_failed ?? 0}</div></div>
         <div className="card"><div className="kpi-lbl">Specialized Agents</div><div className="kpi-val">{k.agents_total ?? 30}</div><div className="muted">{k.agent_executions ?? 0} real executions logged</div></div>
         <div className="card"><div className="kpi-lbl">DE GitHub Repos Synced</div><div className="kpi-val">{k.repos_synced ?? 0} / {k.repos_total ?? 4}</div><div className="muted">{k.courses_total ?? 0} grounded course(s)</div></div>
@@ -928,10 +928,13 @@ export function AgentsView() {
 /* -------------------------------------------------------------------------- */
 export function SchedulerView() {
   const [jobs, setJobs] = useState<JobInfo[]>([]);
+  const [showCancelled, setShowCancelled] = useState(false);
+  const [cancelledCount, setCancelledCount] = useState(0);
   const load = useCallback(async () => {
-    const r = await api.jobs();
+    const r = await api.jobs(showCancelled);
     setJobs(r.jobs || []);
-  }, []);
+    setCancelledCount(r.cancelled_count || 0);
+  }, [showCancelled]);
   useEffect(() => { load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, [load]);
 
   const queueTest = async (jobType: string) => {
@@ -941,11 +944,18 @@ export function SchedulerView() {
 
   return (
     <div className="card">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3>Persistent SQLite WAL Job Scheduler (Resumes After Restart)</h3>
-        <div className="row">
-          <button className="btn sm" onClick={() => queueTest('trend_discovery')}>+ Queue Trend Scan</button>
-          <button className="btn sm" onClick={() => queueTest('ai_video')}>+ Queue Cloud AI Video (Honest Wait Test)</button>
+      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h3 style={{ margin: 0 }}>Active Video Jobs ({jobs.length})</h3>
+          <div className="muted" style={{ fontSize: 12 }}>Cancelled &amp; old duplicate runs are hidden by default so you only see live/real jobs.</div>
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+          {cancelledCount > 0 && (
+            <button className="btn sm" onClick={() => setShowCancelled((v) => !v)}>
+              {showCancelled ? 'Hide Cancelled' : `Show Cancelled (${cancelledCount})`}
+            </button>
+          )}
+          <button className="btn sm" onClick={() => queueTest('trend_discovery')}>+ Trend Scan</button>
           <button className="btn sm" onClick={load}><RefreshCw size={13} /></button>
         </div>
       </div>
@@ -1675,7 +1685,7 @@ export function LibraryView() {
   const [showArchive, setShowArchive] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [cleanupMsg, setCleanupMsg] = useState('');
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState('video');
   const [roleFilter, setRoleFilter] = useState('');
 
   const load = useCallback(async () => {

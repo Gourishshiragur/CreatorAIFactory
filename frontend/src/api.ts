@@ -79,7 +79,7 @@ export const api = {
   music: (body: any) => req<any>('/audio/music', { method: 'POST', body: JSON.stringify(body) }),
   sfx: (body: any) => req<any>('/audio/sfx', { method: 'POST', body: JSON.stringify(body) }),
 
-  jobs: () => req<any>('/jobs'),
+  jobs: (includeCancelled = false) => req<any>(includeCancelled ? '/jobs?include_cancelled=true' : '/jobs'),
   createJob: (body: any) => req<any>('/jobs', { method: 'POST', body: JSON.stringify(body) }),
   retryJob: (id: string) => req<any>(`/jobs/${id}/retry`, { method: 'POST' }),
   cancelJob: (id: string) => req<any>(`/jobs/${id}/cancel`, { method: 'POST' }),

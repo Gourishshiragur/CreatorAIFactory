@@ -305,7 +305,18 @@ def health(db: Session = Depends(get_db)):
 @router.get("/overview")
 def overview(db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
-    projects = db.query(ContentProject).filter(ContentProject.status != "archived").order_by(ContentProject.created_at.desc()).limit(6).all()
+    projects = (
+        db.query(ContentProject)
+        .filter(ContentProject.status != "archived")
+        .order_by(ContentProject.final_video_asset_id.isnot(None).desc(), ContentProject.updated_at.desc())
+        .limit(6)
+        .all()
+    )
+    ready_videos_count = (
+        db.query(MediaAsset)
+        .filter(MediaAsset.asset_type == "video", MediaAsset.asset_role != "archived")
+        .count()
+    )
     jobs_by_status: dict[str, int] = {}
     for j in db.query(ProductionJob).all():
         jobs_by_status[j.status] = jobs_by_status.get(j.status, 0) + 1
@@ -333,6 +344,7 @@ def overview(db: Session = Depends(get_db)):
         "zero_budget_mode": cfg.caif_zero_budget_mode,
         "kpis": {
             "projects_total": db.query(ContentProject).filter(ContentProject.status != "archived").count(),
+            "ready_videos_count": ready_videos_count,
             "jobs_pending": jobs_by_status.get("pending", 0),
             "jobs_running": jobs_by_status.get("running", 0),
             "jobs_waiting": jobs_by_status.get("waiting_for_provider", 0) + jobs_by_status.get("waiting_for_quota", 0),
@@ -1771,9 +1783,13 @@ def generate_sfx(body: SFXIn, db: Session = Depends(get_db)):
 # ==============================================================================
 
 @router.get("/jobs")
-def list_jobs(db: Session = Depends(get_db)):
-    rows = db.query(ProductionJob).order_by(ProductionJob.created_at.desc()).limit(100).all()
-    return {"jobs": [_serialize_job(j) for j in rows]}
+def list_jobs(include_cancelled: bool = False, db: Session = Depends(get_db)):
+    q = db.query(ProductionJob)
+    cancelled_count = db.query(ProductionJob).filter(ProductionJob.status == "cancelled").count()
+    if not include_cancelled:
+        q = q.filter(ProductionJob.status != "cancelled")
+    rows = q.order_by(ProductionJob.created_at.desc()).limit(100).all()
+    return {"jobs": [_serialize_job(j) for j in rows], "cancelled_count": cancelled_count}
 
 
 @router.post("/jobs")
