@@ -62,6 +62,7 @@ export const api = {
   projectDetail: (id: string) => req<any>(`/projects/${id}`),
   createProject: (body: any) => req<any>('/projects', { method: 'POST', body: JSON.stringify(body) }),
   produceProject: (id: string) => req<any>(`/projects/${id}/produce`, { method: 'POST' }),
+  archiveProject: (id: string) => req<any>(`/projects/${id}/archive`, { method: 'POST' }),
 
   characters: () => req<any>('/characters'),
   animationStatus: (refresh = false) => req<any>(refresh ? '/animation/status?refresh=true' : '/animation/status'),

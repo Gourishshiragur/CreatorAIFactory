@@ -226,28 +226,40 @@ export function DiscoveryView({ categories, languages, onPromoted }: { categorie
 export function ProductionView({ categories, formats, languages, onRefresh }: { categories: CategoryInfo[]; formats: any[]; languages: any[]; onRefresh: () => void }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selected, setSelected] = useState<any>(null);
-  const [title, setTitle] = useState('How SCD Type 2 Keeps Banking History Clean');
-  const [topic, setTopic] = useState('Explain incremental loading and Slowly Changing Dimension Type 2 with animated Bronze, Silver, and Gold tables.');
+  const [showCreate, setShowCreate] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'ready' | 'waiting' | 'other'>('all');
+  const [search, setSearch] = useState('');
+  const [title, setTitle] = useState('');
+  const [topic, setTopic] = useState('');
   const [screenplay, setScreenplay] = useState('');
-  const [category, setCategory] = useState('data_engineering');
+  const [category, setCategory] = useState('horror');
   const [language, setLanguage] = useState('hi');
   const [formatProfile, setFormatProfile] = useState('youtube_long');
-  const [duration, setDuration] = useState(120);
-  const [animationMode, setAnimationMode] = useState('blender_bpy');
+  const [duration, setDuration] = useState(210);
+  const [animationMode, setAnimationMode] = useState('auto_best_quality');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     const res = await api.projects();
-    setProjects(res.projects || []);
-  }, []);
-  useEffect(() => { load(); }, [load]);
+    const rows: Project[] = res.projects || [];
+    setProjects(rows);
+    // Auto-select first ready project so the inspector feels alive immediately
+    if (rows.length > 0 && !selected) {
+      const firstReady = rows.find((p) => p.status === 'ready_to_publish') || rows[0];
+      api.projectDetail(firstReady.id).then(setSelected).catch(() => {});
+    }
+  }, [selected]);
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async (autoProduce: boolean) => {
+    if (!title.trim()) { setMsg('Enter a project title first.'); return; }
     setBusy(true); setMsg('');
     try {
-      const res = await api.createProject({ title, topic, screenplay_text: screenplay, category, language, format_profile: formatProfile, duration_target_sec: duration, animation_mode: animationMode, auto_produce: autoProduce });
-      setMsg(autoProduce ? `Project created and full 18-agent production job queued (${res.job?.id?.slice(0, 8)}).` : 'Draft project created.');
+      const res = await api.createProject({ title: title.trim(), topic: topic.trim() || title.trim(), screenplay_text: screenplay, category, language, format_profile: formatProfile, duration_target_sec: duration, animation_mode: animationMode, auto_produce: autoProduce });
+      setMsg(autoProduce ? `Created & queued (${res.job?.id?.slice(0, 8)}).` : 'Draft saved.');
+      setShowCreate(false);
+      setTitle(''); setTopic(''); setScreenplay('');
       await load();
       onRefresh();
     } catch (e: any) {
@@ -259,8 +271,16 @@ export function ProductionView({ categories, formats, languages, onRefresh }: { 
 
   const produce = async (id: string) => {
     await api.produceProject(id);
-    setMsg('Queued full multi-agent production workflow in persistent scheduler.');
+    setMsg('Queued production job.');
     await load();
+  };
+
+  const archive = async (id: string, projTitle: string) => {
+    await api.archiveProject(id);
+    setMsg(`Archived "${projTitle}" (safely recoverable; files untouched).`);
+    if (selected?.project?.id === id) setSelected(null);
+    await load();
+    onRefresh();
   };
 
   const openDetail = async (id: string) => {
@@ -268,93 +288,178 @@ export function ProductionView({ categories, formats, languages, onRefresh }: { 
     setSelected(detail);
   };
 
+  const matchesFilter = (p: Project) => {
+    if (search.trim() && !`${p.title} ${p.category} ${p.status}`.toLowerCase().includes(search.toLowerCase())) return false;
+    if (filter === 'ready') return ['ready_to_publish', 'completed', 'qa_passed'].includes(p.status);
+    if (filter === 'waiting') return ['waiting_for_quota', 'waiting_for_provider', 'queued', 'running'].includes(p.status);
+    if (filter === 'other') return !['ready_to_publish', 'completed', 'qa_passed', 'waiting_for_quota', 'waiting_for_provider', 'queued', 'running'].includes(p.status);
+    return true;
+  };
+  const visible = projects.filter(matchesFilter);
+  const readyCount = projects.filter((p) => ['ready_to_publish', 'completed', 'qa_passed'].includes(p.status)).length;
+  const waitCount = projects.filter((p) => ['waiting_for_quota', 'waiting_for_provider', 'queued', 'running'].includes(p.status)).length;
+  const prettyStatus = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
   return (
     <div>
+      {/* Clean compact header bar — create form tucked behind a single toggle button */}
       <div className="card">
-        <h3>Create Animated Video Project</h3>
-        <div className="grid-2 mt">
-          <label className="field">Video Title<input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-          <label className="field">Category (20 supported)
-            <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.group} — {c.name}</option>)}
-            </select>
-          </label>
-          <label className="field">Format Profile
-            <select className="select" value={formatProfile} onChange={(e) => setFormatProfile(e.target.value)}>
-              {formats.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.aspect_ratio} · {f.resolution})</option>)}
-            </select>
-          </label>
-          <label className="field">Animation Engine
-            <select className="select" value={animationMode} onChange={(e) => setAnimationMode(e.target.value)}>
-              <option value="blender_bpy">Blender 3D Animation (blender_bpy — Default)</option>
-              <option value="2d_procedural">CAIF Procedural 2D Character Animation (Explicit)</option>
-              <option value="hybrid_de_diagram">Hybrid DE Animated Diagram + Character (Explicit)</option>
-              <option value="ai_video_cloud">Free Cloud AI Video Gen (Queues honestly if unavailable)</option>
-            </select>
-          </label>
-          <label className="field">Language
-            <select className="select" value={language} onChange={(e) => setLanguage(e.target.value)}>
-              {languages.map((l) => <option key={l.code} value={l.code}>{l.name} ({l.native_name})</option>)}
-            </select>
-          </label>
-          <label className="field">Target Duration (sec)
-            <input className="input" type="number" min={6} max={180} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
-          </label>
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h3 style={{ margin: 0 }}>Projects ({projects.length})</h3>
+            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+              {readyCount} ready to publish · {waitCount} waiting · Test/duplicate runs archived cleanly
+            </div>
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <input
+              className="input"
+              placeholder="Search projects..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              style={{ width: 180, padding: '6px 10px' }}
+            />
+            <button className="btn primary sm" onClick={() => setShowCreate((v) => !v)}>
+              {showCreate ? 'Close Form' : '+ New Project'}
+            </button>
+          </div>
         </div>
-        <label className="field mt">Topic / Creative Brief<textarea className="textarea" value={topic} onChange={(e) => setTopic(e.target.value)} /></label>
-        <label className="field mt">Complete Screenplay / Dialogue / Scenes (Optional — Unlimited Length, Never Truncated)<textarea className="textarea" style={{ minHeight: 120 }} placeholder="Paste full multi-scene screenplay, dialogue, character names, and ending..." value={screenplay} onChange={(e) => setScreenplay(e.target.value)} /></label>
-        <div className="row mt">
-          <button className="btn primary" disabled={busy} onClick={() => create(true)}><Rocket size={14} /> Create &amp; Queue Full Pipeline</button>
-          <button className="btn" disabled={busy} onClick={() => create(false)}>Save Draft Only</button>
-          {msg && <span className="muted">{msg}</span>}
+
+        <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {([
+            ['all', `All (${projects.length})`],
+            ['ready', `Ready (${readyCount})`],
+            ['waiting', `Waiting (${waitCount})`],
+            ['other', `Other (${projects.length - readyCount - waitCount})`],
+          ] as const).map(([key, label]) => (
+            <button key={key} className={`btn sm ${filter === key ? 'primary' : ''}`} onClick={() => setFilter(key)}>
+              {label}
+            </button>
+          ))}
         </div>
+
+        {msg && <div className="alert ok mt" style={{ marginBottom: 0 }}>{msg}</div>}
+
+        {showCreate && (
+          <div className="card mt" style={{ background: 'var(--surface-2)' }}>
+            <div className="grid-2">
+              <label className="field">Title<input className="input" placeholder="e.g. Platform Number 0 — Part 3" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+              <label className="field">Category
+                <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.group} — {c.name}</option>)}
+                </select>
+              </label>
+              <label className="field">Format
+                <select className="select" value={formatProfile} onChange={(e) => setFormatProfile(e.target.value)}>
+                  {formats.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.aspect_ratio})</option>)}
+                </select>
+              </label>
+              <label className="field">Engine
+                <select className="select" value={animationMode} onChange={(e) => setAnimationMode(e.target.value)}>
+                  <option value="auto_best_quality">Auto Best Quality (Cloud Free First)</option>
+                  <option value="ai_video_cloud">Free Cloud AI Video</option>
+                  <option value="blender_bpy">Blender 3D</option>
+                  <option value="2d_procedural">2D Procedural</option>
+                </select>
+              </label>
+              <label className="field">Language
+                <select className="select" value={language} onChange={(e) => setLanguage(e.target.value)}>
+                  {languages.map((l) => <option key={l.code} value={l.code}>{l.name} ({l.native_name})</option>)}
+                </select>
+              </label>
+              <label className="field">Target Duration (sec, ≥180 recommended)
+                <input className="input" type="number" min={30} max={900} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+              </label>
+            </div>
+            <label className="field mt">Story / Topic Brief<textarea className="textarea" value={topic} onChange={(e) => setTopic(e.target.value)} /></label>
+            <label className="field mt">Full Screenplay (Optional)<textarea className="textarea" style={{ minHeight: 90 }} value={screenplay} onChange={(e) => setScreenplay(e.target.value)} /></label>
+            <div className="row mt">
+              <button className="btn primary sm" disabled={busy} onClick={() => create(true)}><Rocket size={13} /> Create &amp; Queue</button>
+              <button className="btn sm" disabled={busy} onClick={() => create(false)}>Save Draft</button>
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="grid-2 mt">
-        <div className="card">
-          <h3>Projects ({projects.length})</h3>
-          {projects.length === 0 ? <p className="muted">No projects yet.</p> : (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Project</th><th>Mode</th><th>Status</th><th>Actions</th></tr></thead>
-                <tbody>
-                  {projects.map((p) => (
-                    <tr key={p.id}>
-                      <td><strong>{p.title}</strong><div className="muted">{p.category} · {p.aspect_ratio} · {p.language}</div></td>
-                      <td><span className={`badge ${p.animation_mode === 'blender_bpy' || p.animation_mode === '3d_blender' ? 'ok' : 'info'}`}>{p.animation_mode}</span></td>
-                      <td><span className={`badge ${statusBadge(p.status)}`}>{p.status}</span>{p.qa_score !== null && <div className="muted">QA {p.qa_score}</div>}</td>
-                      <td className="row" style={{ gap: 6 }}>
-                        <button className="btn sm" onClick={() => openDetail(p.id)}>Inspect</button>
-                        <button className="btn sm primary" onClick={() => produce(p.id)}>Produce</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+      {/* Calm side-by-side clean card list + live preview inspector */}
+      <div className="grid-2 mt" style={{ alignItems: 'start' }}>
+        <div style={{ display: 'grid', gap: 10 }}>
+          {visible.length === 0 ? (
+            <div className="card"><p className="muted" style={{ margin: 0 }}>No projects match this filter.</p></div>
+          ) : visible.map((p) => {
+            const isSel = selected?.project?.id === p.id;
+            return (
+              <div
+                key={p.id}
+                className="card"
+                onClick={() => openDetail(p.id)}
+                style={{
+                  cursor: 'pointer',
+                  padding: '14px 16px',
+                  borderColor: isSel ? 'rgba(56,189,248,0.65)' : undefined,
+                  background: isSel ? 'rgba(56,189,248,0.06)' : undefined,
+                }}
+              >
+                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ fontSize: 14.5 }}>{p.title}</strong>
+                    <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                      {p.category.replace(/_/g, ' ')} · {p.language.toUpperCase()} · {p.aspect_ratio}
+                      {p.qa_score !== null && <> · QA <strong>{p.qa_score}</strong></>}
+                    </div>
+                  </div>
+                  <span className={`badge ${statusBadge(p.status)}`} style={{ whiteSpace: 'nowrap' }}>
+                    {prettyStatus(p.status)}
+                  </span>
+                </div>
+                <div className="row mt" style={{ gap: 6, justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
+                  {p.status !== 'ready_to_publish' && (
+                    <button className="btn sm" onClick={() => produce(p.id)}>Produce</button>
+                  )}
+                  <button className="btn sm" onClick={() => archive(p.id, p.title)}>Archive</button>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
-        <div className="card">
-          <h3>Project Inspector</h3>
-          {!selected ? <p className="muted">Select a project to preview rendered video, script, storyboard, QA checks, and asset licenses.</p> : (
+        <div className="card" style={{ position: 'sticky', top: 14 }}>
+          <h3 style={{ marginTop: 0 }}>Preview &amp; Details</h3>
+          {!selected ? (
+            <p className="muted" style={{ margin: 0 }}>Click any project on the left to preview its video, QA score, and script.</p>
+          ) : (
             <div>
-              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-                <strong>{selected.project.title}</strong>
-                <span className={`badge ${selected.project.animation_mode === 'blender_bpy' || selected.project.animation_mode === '3d_blender' ? 'ok' : 'info'}`}>Engine: {selected.project.animation_mode}</span>
-                <span className={`badge ${statusBadge(selected.project.status)}`}>{selected.project.status}</span>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <strong style={{ fontSize: 15 }}>{selected.project.title}</strong>
+                <span className={`badge ${statusBadge(selected.project.status)}`}>{prettyStatus(selected.project.status)}</span>
               </div>
-              {selected.project.final_video_url && <video className="preview mt" controls src={selected.project.final_video_url} />}
-              {selected.scripts?.length > 0 && <div className="mt"><div className="kpi-lbl">Script</div><div className="code-block">{selected.scripts[0].body_text}</div></div>}
+              <div className="muted mt" style={{ fontSize: 12 }}>
+                {selected.project.category.replace(/_/g, ' ')} · {selected.project.language.toUpperCase()} · {selected.project.aspect_ratio} · Target {selected.project.duration_target_sec}s
+              </div>
+              {selected.project.final_video_url ? (
+                <video className="preview mt" controls src={selected.project.final_video_url} />
+              ) : (
+                <div className="alert info mt" style={{ fontSize: 12 }}>
+                  No final MP4 yet ({prettyStatus(selected.project.status)}).
+                </div>
+              )}
               {selected.quality_reports?.length > 0 && (
                 <div className="mt">
-                  <div className="kpi-lbl">Latest Quality Report</div>
-                  <div className="row">
+                  <div className="kpi-lbl">Quality Report</div>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                     <span className={`badge ${selected.quality_reports[0].passed ? 'ok' : 'danger'}`}>Score {selected.quality_reports[0].overall_score}</span>
-                    <span className={`badge ${selected.quality_reports[0].copyright_passed ? 'ok' : 'danger'}`}>Copyright</span>
-                    <span className={`badge ${selected.quality_reports[0].safety_passed ? 'ok' : 'danger'}`}>Safety</span>
+                    <span className={`badge ${selected.quality_reports[0].copyright_passed ? 'ok' : 'danger'}`}>Copyright OK</span>
+                    <span className={`badge ${selected.quality_reports[0].safety_passed ? 'ok' : 'danger'}`}>Safety OK</span>
                   </div>
-                  {selected.quality_reports[0].defects?.map((d: string, idx: number) => <div key={idx} className="muted">• {d}</div>)}
+                  {(selected.quality_reports[0].defects || []).map((d: string, idx: number) => (
+                    <div key={idx} className="muted" style={{ fontSize: 12, marginTop: 4 }}>• {d}</div>
+                  ))}
+                </div>
+              )}
+              {selected.scripts?.length > 0 && (
+                <div className="mt">
+                  <div className="kpi-lbl">Script Preview</div>
+                  <div className="code-block" style={{ maxHeight: 170, overflowY: 'auto' }}>{selected.scripts[0].body_text}</div>
                 </div>
               )}
             </div>

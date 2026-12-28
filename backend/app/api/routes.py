@@ -1222,6 +1222,18 @@ def create_project(body: ProjectCreateIn, db: Session = Depends(get_db)):
     return {"project": _serialize_project(proj, db), "job": _serialize_job(job) if job else None}
 
 
+@router.post("/projects/{project_id}/archive")
+def archive_project(project_id: str, db: Session = Depends(get_db)):
+    """Safely soft-archive a project (never deletes source scripts, media files, or valid videos)."""
+    p = db.query(ContentProject).filter(ContentProject.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="Project not found")
+    p.status = "archived"
+    p.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True, "id": p.id, "status": "archived"}
+
+
 @router.get("/projects/{project_id}")
 def get_project_detail(project_id: str, db: Session = Depends(get_db)):
     p = db.query(ContentProject).filter(ContentProject.id == project_id).first()
