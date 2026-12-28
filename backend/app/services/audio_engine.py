@@ -660,7 +660,6 @@ class AudioEngine:
         )
         prompt = f"{direction}: {clean_text}"
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
@@ -672,15 +671,32 @@ class AudioEngine:
                 },
             },
         }
+        # Live verified free-tier fallback chain (2026-12-29 probe: 3.1-flash-tts-preview & 2.5-flash-preview-tts return audio; 3.8-* return 429 on free tier)
+        candidate_models = [model]
+        for fb in ("gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"):
+            if fb not in candidate_models:
+                candidate_models.append(fb)
         output_wav.parent.mkdir(parents=True, exist_ok=True)
         raw_wav = output_wav.with_suffix(".gem_raw.wav")
+        used_model = model
         try:
+            r = None
             with httpx.Client(timeout=timeout) as client:
-                r = client.post(url, params={"key": key}, json=payload)
+                for cand in candidate_models:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand}:generateContent"
+                    r = client.post(url, params={"key": key}, json=payload)
+                    used_model = cand
+                    if r.status_code == 200:
+                        break
+                    if r.status_code in (429, 404):
+                        continue
+                    break
+            assert r is not None
             if r.status_code == 429:
-                return {"ok": False, "provider": "gemini_free_tts", "status_code": 429, "error": "Gemini free-tier TTS quota reached (HTTP 429)."}
+                return {"ok": False, "provider": "gemini_free_tts", "model": used_model, "status_code": 429, "error": "Gemini free-tier TTS quota reached across all free TTS models (HTTP 429)."}
             if r.status_code >= 400:
-                return {"ok": False, "provider": "gemini_free_tts", "status_code": r.status_code, "error": f"Gemini TTS HTTP {r.status_code}: {r.text[:220]}"}
+                return {"ok": False, "provider": "gemini_free_tts", "model": used_model, "status_code": r.status_code, "error": f"Gemini TTS HTTP {r.status_code}: {r.text[:220]}"}
+            model = used_model
             data = r.json()
             parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
             inline = next((p.get("inlineData") for p in parts if p.get("inlineData", {}).get("data")), None)
