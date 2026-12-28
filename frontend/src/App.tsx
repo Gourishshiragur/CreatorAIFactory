@@ -213,7 +213,7 @@ export default function App() {
             <div className="alert ok mb" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div>
                 <strong>Video Ready!</strong> <span>"{readyNotice.title}" finished rendering — </span>
-                <span className="muted">{ytConnected ? 'YouTube connected (ready for private-first publish).' : 'YouTube OAuth not completed yet (click Publish to authorize).'}</span>
+                <span className="muted">{ytConnected ? 'YouTube connected (ready for private-first publish).' : 'YouTube .env credentials saved — complete 1-time Google login once inside Publishing to save your upload token.'}</span>
               </div>
               <div className="row" style={{ gap: 6 }}>
                 <button className="btn sm primary" onClick={() => { dismissNotice(); navigate('publishing'); }}>Open Ready Video to Publish</button>

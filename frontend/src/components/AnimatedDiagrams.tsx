@@ -122,11 +122,20 @@ const DIAGRAMS: DiagramSpec[] = [
   },
 ];
 
-export function AnimatedDiagramsPanel() {
-  const [selectedId, setSelectedId] = useState(DIAGRAMS[0].id);
+export function AnimatedDiagramsPanel({ defaultDiagramId }: { defaultDiagramId?: string } = {}) {
+  const [selectedId, setSelectedId] = useState(defaultDiagramId || DIAGRAMS[0].id);
   const [stepIdx, setStepIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [injectFail, setInjectFail] = useState(false);
+
+  useEffect(() => {
+    if (defaultDiagramId && DIAGRAMS.some((d) => d.id === defaultDiagramId)) {
+      setSelectedId(defaultDiagramId);
+      setStepIdx(0);
+      setInjectFail(false);
+      setPlaying(true);
+    }
+  }, [defaultDiagramId]);
 
   const spec = DIAGRAMS.find((d) => d.id === selectedId) || DIAGRAMS[0];
   const step = spec.steps[Math.min(stepIdx, spec.steps.length - 1)];

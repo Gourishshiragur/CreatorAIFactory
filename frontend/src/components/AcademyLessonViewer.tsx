@@ -22,6 +22,14 @@ const STATUS_BADGE: Record<string, { cls: string; label: string }> = {
   revision_required: { cls: 'warn', label: 'Revision required' },
 };
 
+const diagramForModule = (m: number): string => {
+  if (m === 8) return 'spark_skew';
+  if (m === 10) return 'streaming_kafka';
+  if (m >= 14 && m <= 17) return 'rag_hybrid';
+  if (m >= 18) return 'langgraph_mcp';
+  return 'lakehouse';
+};
+
 export function AcademyLessonViewer({
   moduleNumber,
   moduleTitle,
@@ -46,7 +54,7 @@ export function AcademyLessonViewer({
   const [tutorRes, setTutorRes] = useState<any>(null);
   const [tutorBusy, setTutorBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [showAnim, setShowAnim] = useState(false);
+  const [showAnim, setShowAnim] = useState(true);
   const [err, setErr] = useState('');
 
   const loadModuleLessons = useCallback(async () => {
@@ -84,7 +92,7 @@ export function AcademyLessonViewer({
       const d = await api.academyLessonDetail(slug);
       setDetail(d);
       setCodeDraft(d.lesson_c_handson?.starter_code || d.lesson_c_handson?.code || '');
-      const r = await api.academyModuleLessons(moduleNumber);
+      const r = await api.academyModuleLessons(d.module_number || moduleNumber);
       setLessons(r.lessons || []);
     } catch (e: any) {
       setErr(e?.message || 'Failed opening lesson.');
@@ -235,6 +243,21 @@ export function AcademyLessonViewer({
           <div className="card" style={{ background: '#0b1220', fontSize: 12.8, lineHeight: 1.55 }}>
             {tab === 'A' && (
               <div style={{ display: 'grid', gap: 10 }}>
+                <div className="card" style={{ background: '#0f172a', borderLeft: '3px solid #38bdf8' }}>
+                  <strong style={{ color: '#38bdf8' }}>Lecturer Briefing — Learn This Like an Architect</strong>
+                  <p style={{ margin: '6px 0 0' }}>
+                    Walk into this topic like I&apos;m mentoring you at a whiteboard: <em>{a.simple_explanation}</em>{' '}
+                    {eSec.common_failures?.[0] ? (
+                      <span>
+                        In real production teams, this matters because at 2 AM engineers actually hit{' '}
+                        <strong>{eSec.common_failures[0].error}</strong> ({eSec.common_failures[0].root_cause}).
+                      </span>
+                    ) : null}
+                  </p>
+                  <div className="muted mt" style={{ fontSize: 11.5 }}>
+                    No locks — jump to any lesson or module (1–24) freely whenever you need this concept on the job!
+                  </div>
+                </div>
                 <div><strong>Simple Explanation (Beginner):</strong><p style={{ margin: '4px 0' }}>{a.simple_explanation}</p></div>
                 <div><strong>Technical Definition:</strong><p style={{ margin: '4px 0' }}>{a.technical_definition}</p></div>
                 <div><strong>Why It Exists:</strong><p style={{ margin: '4px 0' }}>{a.why_it_exists}</p></div>
@@ -254,9 +277,9 @@ export function AcademyLessonViewer({
                 <div><strong>Lifecycle:</strong><ul style={{ margin: '4px 0', paddingLeft: 18 }}>{(b.lifecycle || []).map((x: string) => <li key={x}>{x}</li>)}</ul></div>
                 <div>
                   <button className="btn sm primary" onClick={() => setShowAnim((v) => !v)}>
-                    {showAnim ? 'Hide Interactive Animation' : 'Play Interactive Animation (In-App)'}
+                    {showAnim ? 'Hide Concept Animation' : 'Play Concept Animation (In-App)'}
                   </button>
-                  {showAnim && <div className="mt"><AnimatedDiagramsPanel /></div>}
+                  {showAnim && <div className="mt"><AnimatedDiagramsPanel defaultDiagramId={diagramForModule(detail.module_number)} /></div>}
                 </div>
               </div>
             )}
@@ -505,21 +528,21 @@ export function AcademyLessonViewer({
             )}
           </div>
 
-          {/* Prev / Next Lesson Navigation */}
+          {/* Prev / Next Lesson Navigation (free movement across all 24 modules — no locks!) */}
           <div className="row mt" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
             <button
               className="btn sm"
-              disabled={!detail.prev_lesson || detail.prev_lesson.module_number !== detail.module_number}
+              disabled={!detail.prev_lesson}
               onClick={() => detail.prev_lesson && setActiveSlug(detail.prev_lesson.slug)}
             >
-              <ArrowLeft size={12} /> Prev Lesson
+              <ArrowLeft size={12} /> {detail.prev_lesson ? `Prev: M${detail.prev_lesson.module_number}.${detail.prev_lesson.lesson_number}` : 'Start'}
             </button>
             <button
               className="btn sm primary"
-              disabled={!detail.next_lesson || detail.next_lesson.module_number !== detail.module_number}
+              disabled={!detail.next_lesson}
               onClick={() => detail.next_lesson && setActiveSlug(detail.next_lesson.slug)}
             >
-              Next Lesson <ArrowRight size={12} />
+              {detail.next_lesson ? `Next: M${detail.next_lesson.module_number}.${detail.next_lesson.lesson_number}` : 'Finished'} <ArrowRight size={12} />
             </button>
           </div>
         </div>

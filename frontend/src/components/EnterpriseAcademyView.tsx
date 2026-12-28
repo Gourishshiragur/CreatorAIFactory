@@ -317,6 +317,35 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
             </div>
           </div>
 
+          <div className="card mt">
+            <h3 style={{ margin: 0 }}>Step-by-Step Architect Path (Jump Anywhere — Zero Locks)</h3>
+            <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+              Follow this recommended sequence from fundamentals to Enterprise Solution Architect, OR click any track below to jump directly to the topic you need right now.
+            </p>
+            <div className="grid-4 mt">
+              <div className="card" style={{ background: 'var(--surface-2)', cursor: 'pointer' }} onClick={() => setSection('de')}>
+                <span className="badge info">Step 1 · M1–M5</span>
+                <div className="mt"><strong>Foundations &amp; Azure</strong></div>
+                <div className="muted" style={{ fontSize: 11.5 }}>OLTP/OLAP, SQL, Python, Architecture, ADLS &amp; RBAC</div>
+              </div>
+              <div className="card" style={{ background: 'var(--surface-2)', cursor: 'pointer' }} onClick={() => setSection('de')}>
+                <span className="badge info">Step 2 · M6–M10</span>
+                <div className="mt"><strong>Core Pipelines &amp; Spark</strong></div>
+                <div className="muted" style={{ fontSize: 11.5 }}>ADF, Databricks, PySpark Skew, Delta ACID, Kafka DLQ</div>
+              </div>
+              <div className="card" style={{ background: 'var(--surface-2)', cursor: 'pointer' }} onClick={() => setSection('de')}>
+                <span className="badge ok">Step 3 · M11–M13</span>
+                <div className="mt"><strong>Enterprise Architect</strong></div>
+                <div className="muted" style={{ fontSize: 11.5 }}>Parquet, Observability, DataOps, Sizing &amp; RPO/RTO</div>
+              </div>
+              <div className="card" style={{ background: 'var(--surface-2)', cursor: 'pointer' }} onClick={() => setSection('agentic')}>
+                <span className="badge warn">Step 4 · M14–M24</span>
+                <div className="mt"><strong>GenAI, RAG &amp; Agents</strong></div>
+                <div className="muted" style={{ fontSize: 11.5 }}>LLMs, Hybrid RAG, LangGraph, MCP, Multi-Agent &amp; Security</div>
+              </div>
+            </div>
+          </div>
+
           {guided?.ok && (
             <div className="card mt">
               <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
