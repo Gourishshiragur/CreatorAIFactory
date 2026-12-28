@@ -600,6 +600,152 @@ class AudioEngine:
                 raw_wav.unlink(missing_ok=True)
             return {"ok": False, "error": str(exc)[:300]}
 
+    def synthesize_tts_gemini(
+        self,
+        text: str,
+        output_wav: Path,
+        voice_role: str = "narrator",
+        delivery: str = "opening",
+        model: str = "gemini-2.5-flash-preview-tts",
+        timeout: int = 60,
+    ) -> dict[str, Any]:
+        """Synthesize expressive Hindi horror/story narration using Google AI Studio's free-tier Gemini TTS.
+
+        Requires GEMINI_API_KEY (free tier, no credit card required at aistudio.google.com/apikey).
+        Strictly ₹0: never calls paid Veo or billing-only endpoints. Falls back cleanly on missing key or HTTP 429.
+        """
+        import base64
+        import httpx
+        from app.providers.secrets_and_policy import ZeroCostPolicy, get_secret
+
+        ZeroCostPolicy.assert_allowed("gemini_free", model)
+        key = (get_secret("GEMINI_API_KEY") or self.cfg.gemini_api_key or "").strip()
+        if not key:
+            return {
+                "ok": False,
+                "provider": "gemini_free_tts",
+                "error": "GEMINI_API_KEY not configured (create free key at https://aistudio.google.com/apikey).",
+            }
+        clean_text = (text or "").strip()
+        if not clean_text:
+            return {"ok": False, "provider": "gemini_free_tts", "error": "Empty narration text."}
+
+        # Role → Gemini prebuilt voice mapping
+        voice_map = {
+            "narrator": "Charon",
+            "narrator_baritone": "Charon",
+            "man": "Orus",
+            "girl": "Aoede",
+            "announcer": "Kore",
+            "whisper": "Fenrir",
+            "supernatural": "Fenrir",
+        }
+        voice_name = voice_map.get(voice_role, "Charon")
+        style_map = {
+            "opening": "Speak slowly in a deep, hushed, atmospheric Hindi horror-storyteller voice with natural pauses and clear pronunciation",
+            "suspense": "Speak softly and tensely in Hindi like a serious late-night horror thriller narrator, building dread with deliberate pauses",
+            "ghost": "Speak slowly in an eerie, chilling, quiet Hindi horror voice with crisp articulation — serious, never comedic",
+            "chase": "Speak urgently and breathlessly in Hindi like a terrifying thriller chase sequence, keeping every word clear",
+            "revelation": "Speak deeply and gravely in Hindi with emotional weight and dramatic pauses",
+            "climax": "Speak slowly, ominously, and quietly in Hindi with spine-chilling final-reveal tension",
+            "neutral": "Speak naturally and seriously in clear Hindi with warm storytelling tone",
+        }
+        direction = (
+            style_map.get(delivery, style_map["neutral"])
+            if voice_role in ("narrator", "narrator_baritone")
+            else f"Speak naturally as the {voice_role} character in a serious Hindi horror short film, clear pronunciation, never comedic"
+        )
+        prompt = f"{direction}: {clean_text}"
+
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {"voiceName": voice_name}
+                    }
+                },
+            },
+        }
+        output_wav.parent.mkdir(parents=True, exist_ok=True)
+        raw_wav = output_wav.with_suffix(".gem_raw.wav")
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                r = client.post(url, params={"key": key}, json=payload)
+            if r.status_code == 429:
+                return {"ok": False, "provider": "gemini_free_tts", "status_code": 429, "error": "Gemini free-tier TTS quota reached (HTTP 429)."}
+            if r.status_code >= 400:
+                return {"ok": False, "provider": "gemini_free_tts", "status_code": r.status_code, "error": f"Gemini TTS HTTP {r.status_code}: {r.text[:220]}"}
+            data = r.json()
+            parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+            inline = next((p.get("inlineData") for p in parts if p.get("inlineData", {}).get("data")), None)
+            if not inline:
+                return {"ok": False, "provider": "gemini_free_tts", "error": "Gemini TTS returned no inline audio data."}
+            pcm_bytes = base64.b64decode(inline["data"])
+            mime = str(inline.get("mimeType") or "audio/L16;rate=24000")
+            rate = 24000
+            for tok in mime.split(";"):
+                if tok.strip().lower().startswith("rate="):
+                    try:
+                        rate = int(tok.split("=", 1)[1].strip())
+                    except ValueError:
+                        rate = 24000
+            with wave.open(str(raw_wav), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(rate)
+                wf.writeframes(pcm_bytes)
+
+            ffmpeg = self.cfg.resolve_ffmpeg()
+            if ffmpeg:
+                proc = subprocess.run(
+                    [
+                        ffmpeg, "-y", "-loglevel", "warning", "-i", str(raw_wav),
+                        "-af", "aresample=44100,loudnorm=I=-13.5:TP=-1.0:LRA=7",
+                        "-ar", "44100", "-ac", "1", str(output_wav),
+                    ],
+                    capture_output=True, text=True, timeout=45,
+                )
+                if proc.returncode == 0 and output_wav.is_file():
+                    raw_wav.unlink(missing_ok=True)
+                else:
+                    raw_wav.replace(output_wav)
+            else:
+                raw_wav.replace(output_wav)
+            return {
+                "ok": True,
+                "provider": "gemini_free_tts",
+                "model": model,
+                "voice_name": voice_name,
+                "voice_role": voice_role,
+                "delivery": delivery,
+                "path": str(output_wav),
+                "duration_sec": round(self.get_wav_duration(output_wav), 3),
+            }
+        except Exception as exc:
+            if raw_wav.exists():
+                raw_wav.unlink(missing_ok=True)
+            return {"ok": False, "provider": "gemini_free_tts", "error": str(exc)[:300]}
+
+    def synthesize_hindi_best(
+        self,
+        text: str,
+        output_wav: Path,
+        voice_role: str = "narrator",
+        delivery: str = "opening",
+    ) -> dict[str, Any]:
+        """Try free-tier Gemini expressive Hindi TTS first when GEMINI_API_KEY is configured; fallback to clean offline Piper."""
+        gem = self.synthesize_tts_gemini(text, output_wav, voice_role=voice_role, delivery=delivery)
+        if gem.get("ok"):
+            return gem
+        pip = self.synthesize_tts_piper(text, output_wav, voice_role=voice_role, delivery=delivery)
+        if pip.get("ok"):
+            pip["fallback_from"] = "gemini_free_tts"
+            pip["fallback_reason"] = gem.get("error", "")
+        return pip
+
     def mix_timeline_stems(
         self,
         output_wav: Path,
