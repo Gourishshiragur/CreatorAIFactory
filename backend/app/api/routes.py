@@ -1821,12 +1821,123 @@ def list_publishing(db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
     recs = db.query(PublishingRecord).filter(PublishingRecord.workspace_id == ws.id).order_by(PublishingRecord.created_at.desc()).all()
     accts = db.query(ConnectedAccount).filter(ConnectedAccount.workspace_id == ws.id).all()
+    projects = db.query(ContentProject).filter(ContentProject.workspace_id == ws.id).order_by(ContentProject.updated_at.desc()).all()
+    proj_map = {p.id: p for p in projects}
+    assets = db.query(MediaAsset).filter(MediaAsset.workspace_id == ws.id).order_by(MediaAsset.created_at.desc()).all()
+    asset_map = {a.id: a for a in assets}
+    qa_rows = db.query(QualityReport).order_by(QualityReport.created_at.desc()).all()
+    latest_qa_by_proj: dict[str, QualityReport] = {}
+    for qr in qa_rows:
+        if qr.project_id and qr.project_id not in latest_qa_by_proj:
+            latest_qa_by_proj[qr.project_id] = qr
+
+    staged_yt_by_proj: dict[str, PublishingRecord] = {}
+    for r in recs:
+        if r.platform == "youtube" and r.project_id not in staged_yt_by_proj:
+            staged_yt_by_proj[r.project_id] = r
+
+    ready_videos: list[dict[str, Any]] = []
+    seen_asset_ids: set[str] = set()
+    # 1. Non-archived projects linked to a playable video asset
+    for p in projects:
+        if p.status == "archived" or not p.final_video_asset_id:
+            continue
+        v_asset = asset_map.get(p.final_video_asset_id)
+        if not v_asset or v_asset.asset_role == "archived" or not v_asset.file_path or not Path(v_asset.file_path).is_file():
+            continue
+        v_url = _media_url(v_asset.file_path)
+        if not v_url:
+            continue
+        t_asset = asset_map.get(p.thumbnail_asset_id) if p.thumbnail_asset_id else None
+        qa = latest_qa_by_proj.get(p.id)
+        yt_rec = staged_yt_by_proj.get(p.id)
+        seen_asset_ids.add(v_asset.id)
+        ready_videos.append({
+            "asset_id": v_asset.id,
+            "project_id": p.id,
+            "title": v_asset.title or p.title,
+            "project_title": p.title,
+            "category": p.category,
+            "project_status": p.status,
+            "language": p.language,
+            "asset_role": v_asset.asset_role or "preview",
+            "duration_sec": v_asset.duration_sec,
+            "width": v_asset.width,
+            "height": v_asset.height,
+            "size_bytes": v_asset.size_bytes,
+            "provider": v_asset.provider,
+            "video_url": v_url,
+            "thumbnail_url": _media_url(t_asset.file_path) if t_asset and t_asset.file_path and Path(t_asset.file_path).is_file() else "",
+            "qa_score": qa.overall_score if qa else None,
+            "qa_passed": qa.passed if qa else None,
+            "staged_record_id": yt_rec.id if yt_rec else "",
+            "approval_status": yt_rec.approval_status if yt_rec else "",
+            "publish_status": yt_rec.publish_status if yt_rec else "",
+            "created_at": v_asset.created_at.isoformat() if v_asset.created_at else "",
+        })
+
+    # 2. Any other active (non-archived) video MediaAssets playable right now
+    for a in assets:
+        if a.asset_type != "video" or a.asset_role == "archived" or a.id in seen_asset_ids:
+            continue
+        if not a.file_path or not Path(a.file_path).is_file():
+            continue
+        v_url = _media_url(a.file_path)
+        if not v_url:
+            continue
+        p = proj_map.get(a.project_id or "")
+        if p and p.status == "archived":
+            continue
+        t_asset = asset_map.get(p.thumbnail_asset_id) if p and p.thumbnail_asset_id else None
+        qa = latest_qa_by_proj.get(p.id) if p else None
+        yt_rec = staged_yt_by_proj.get(p.id) if p else None
+        ready_videos.append({
+            "asset_id": a.id,
+            "project_id": p.id if p else "",
+            "title": a.title or (p.title if p else "Generated Video"),
+            "project_title": p.title if p else "",
+            "category": p.category if p else "",
+            "project_status": p.status if p else "",
+            "language": p.language if p else "",
+            "asset_role": a.asset_role or "preview",
+            "duration_sec": a.duration_sec,
+            "width": a.width,
+            "height": a.height,
+            "size_bytes": a.size_bytes,
+            "provider": a.provider,
+            "video_url": v_url,
+            "thumbnail_url": _media_url(t_asset.file_path) if t_asset and t_asset.file_path and Path(t_asset.file_path).is_file() else "",
+            "qa_score": qa.overall_score if qa else None,
+            "qa_passed": qa.passed if qa else None,
+            "staged_record_id": yt_rec.id if yt_rec else "",
+            "approval_status": yt_rec.approval_status if yt_rec else "",
+            "publish_status": yt_rec.publish_status if yt_rec else "",
+            "created_at": a.created_at.isoformat() if a.created_at else "",
+        })
+
+    def _rec_video_info(r: PublishingRecord) -> dict[str, Any]:
+        p = proj_map.get(r.project_id)
+        v_asset = asset_map.get(p.final_video_asset_id) if p and p.final_video_asset_id else None
+        t_asset = asset_map.get(p.thumbnail_asset_id) if p and p.thumbnail_asset_id else None
+        file_ok = bool(v_asset and v_asset.asset_role != "archived" and v_asset.file_path and Path(v_asset.file_path).is_file())
+        return {
+            "video_url": _media_url(v_asset.file_path) if file_ok and v_asset else "",
+            "thumbnail_url": _media_url(t_asset.file_path) if t_asset and t_asset.file_path and Path(t_asset.file_path).is_file() else "",
+            "duration_sec": v_asset.duration_sec if file_ok and v_asset else None,
+            "asset_role": v_asset.asset_role if file_ok and v_asset else "",
+            "provider": v_asset.provider if file_ok and v_asset else "",
+            "file_exists": file_ok,
+        }
+
+    archived_video_count = sum(1 for a in assets if a.asset_type == "video" and a.asset_role == "archived")
     return {
         "accounts": [
             {"id": a.id, "platform": a.platform, "handle": a.account_handle, "account_type": a.account_type, "status": a.status, "scopes": a.scopes}
             for a in accts
         ],
         "instagram_eligibility": PublishingService().check_instagram_eligibility(),
+        "ready_videos": ready_videos,
+        "archived_video_count": archived_video_count,
         "records": [
             {
                 "id": r.id,
@@ -1843,10 +1954,47 @@ def list_publishing(db: Session = Depends(get_db)):
                 "has_export_pack": bool(r.export_pack_path and Path(r.export_pack_path).exists()),
                 "error_message": r.error_message,
                 "published_at": r.published_at.isoformat() if r.published_at else "",
+                **_rec_video_info(r),
             }
             for r in recs
         ],
     }
+
+
+@router.post("/publishing/projects/{project_id}/stage-youtube")
+def stage_youtube_record(project_id: str, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    proj = db.query(ContentProject).filter(ContentProject.id == project_id).first()
+    if not proj or not proj.final_video_asset_id:
+        raise HTTPException(status_code=400, detail="Project must have a rendered video first")
+    v_asset = db.query(MediaAsset).filter(MediaAsset.id == proj.final_video_asset_id).first()
+    if not v_asset or v_asset.asset_role == "archived" or not v_asset.file_path or not Path(v_asset.file_path).is_file():
+        raise HTTPException(status_code=400, detail="Project video asset is missing or archived")
+    chash = compute_publish_hash(proj.id, v_asset.sha256_hash or "", proj.title)
+    rec = (
+        db.query(PublishingRecord)
+        .filter(PublishingRecord.workspace_id == ws.id, PublishingRecord.platform == "youtube", PublishingRecord.content_hash == chash)
+        .first()
+    )
+    if not rec:
+        seo = proj.seo_metadata or {}
+        rec = PublishingRecord(
+            workspace_id=ws.id,
+            project_id=proj.id,
+            platform="youtube",
+            content_hash=chash,
+            privacy_status="private",
+            approval_status="pending_approval",
+            publish_status="staged",
+            title=proj.title,
+            description=seo.get("description", ""),
+            tags=seo.get("tags", []),
+        )
+        db.add(rec)
+        db.commit()
+        db.refresh(rec)
+        _audit(db, ws.id, "stage_youtube", "publishing_record", rec.id, {"project_id": proj.id, "asset_id": v_asset.id})
+    return {"ok": True, "record_id": rec.id, "approval_status": rec.approval_status, "publish_status": rec.publish_status}
 
 
 @router.get("/publishing/youtube/auth-url")

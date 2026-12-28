@@ -148,6 +148,7 @@ export const api = {
   youtubeAuthUrl: () => req<any>('/publishing/youtube/auth-url'),
   approvePublish: (id: string, body: any) => req<any>(`/publishing/${id}/approve`, { method: 'POST', body: JSON.stringify(body) }),
   uploadYouTube: (id: string) => req<any>(`/publishing/${id}/upload-youtube`, { method: 'POST' }),
+  stageYouTube: (projectId: string) => req<any>(`/publishing/projects/${projectId}/stage-youtube`, { method: 'POST' }),
   stageInstagram: (projectId: string) => req<any>(`/publishing/projects/${projectId}/stage-instagram`, { method: 'POST' }),
 
   analytics: () => req<any>('/analytics'),

@@ -1069,23 +1069,199 @@ export function AcademyView({ onProduced }: { onProduced: () => void }) {
 export function PublishingView() {
   const [data, setData] = useState<any>(null);
   const [msg, setMsg] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+  const [selectedAssetId, setSelectedAssetId] = useState('');
+  const [selectedRecId, setSelectedRecId] = useState('');
   const load = useCallback(async () => { setData(await api.publishing()); }, []);
   useEffect(() => { load(); }, [load]);
 
   const connectYT = async () => {
+    setErrMsg('');
     const res = await api.youtubeAuthUrl();
     if (res.ok) window.open(res.auth_url, '_blank');
-    else setMsg(res.error);
+    else setErrMsg(res.error);
   };
 
   if (!data) return <div className="card muted">Loading publishing status...</div>;
+
+  const readyVideos: any[] = data.ready_videos || [];
+  const recordsWithVideo: any[] = (data.records || []).filter((r: any) => r.video_url);
+  const ytAcct = (data.accounts || []).find((a: any) => a.platform === 'youtube' && a.status === 'connected');
+
+  const selectedReady = selectedAssetId ? readyVideos.find((v) => v.asset_id === selectedAssetId) : null;
+  const selectedRec = selectedRecId ? recordsWithVideo.find((r) => r.id === selectedRecId) : null;
+  const activePreview = selectedRec
+    ? {
+        key: `rec:${selectedRec.id}`,
+        title: selectedRec.title,
+        project_id: selectedRec.project_id,
+        video_url: selectedRec.video_url,
+        thumbnail_url: selectedRec.thumbnail_url,
+        duration_sec: selectedRec.duration_sec,
+        asset_role: selectedRec.asset_role || 'preview',
+        provider: selectedRec.provider || '',
+        width: null,
+        height: null,
+        size_bytes: 0,
+        qa_score: null,
+        staged_record_id: selectedRec.id,
+        approval_status: selectedRec.approval_status,
+        publish_status: selectedRec.publish_status,
+      }
+    : (selectedReady || readyVideos[0] || (recordsWithVideo[0] ? {
+        key: `rec:${recordsWithVideo[0].id}`,
+        title: recordsWithVideo[0].title,
+        project_id: recordsWithVideo[0].project_id,
+        video_url: recordsWithVideo[0].video_url,
+        thumbnail_url: recordsWithVideo[0].thumbnail_url,
+        duration_sec: recordsWithVideo[0].duration_sec,
+        asset_role: recordsWithVideo[0].asset_role || 'preview',
+        provider: recordsWithVideo[0].provider || '',
+        width: null,
+        height: null,
+        size_bytes: 0,
+        qa_score: null,
+        staged_record_id: recordsWithVideo[0].id,
+        approval_status: recordsWithVideo[0].approval_status,
+        publish_status: recordsWithVideo[0].publish_status,
+      } : null));
+
+  const stageYT = async (projectId: string) => {
+    setErrMsg(''); setMsg('');
+    try {
+      const res = await api.stageYouTube(projectId);
+      setMsg(`Staged "${activePreview?.title || 'video'}" for YouTube (Private, pending approval).`);
+      if (res.record_id) { setSelectedRecId(res.record_id); setSelectedAssetId(''); }
+      await load();
+    } catch (e: any) {
+      setErrMsg(e.message || 'Could not stage video for YouTube.');
+    }
+  };
+
   return (
     <div>
+      {/* Inline Generated Video Preview Player (Always Visible Before Publish) */}
+      <div className="card mb">
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <div>
+            <h3 style={{ margin: 0 }}>Watch Generated Video Before Publishing</h3>
+            <div className="muted" style={{ fontSize: 12, marginTop: 3 }}>
+              Review picture, Hindi voice, music, and pacing right here in the app before approving any upload.
+            </div>
+          </div>
+          <button className="btn sm" onClick={load}><RefreshCw size={13} /> Refresh</button>
+        </div>
+
+        {!activePreview ? (
+          <div className="alert mt">
+            <strong>No active playable video found in the library right now.</strong>
+            {(data.archived_video_count || 0) > 0 && (
+              <div className="muted" style={{ marginTop: 6 }}>
+                You have <strong>{data.archived_video_count}</strong> video(s) safely stored in <strong>Video Library → Archive</strong> (moved by &quot;Clean Invalid Videos&quot;). Open Video Library and click <strong>Archive → Restore</strong> to preview them here again.
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="mt">
+            {readyVideos.length > 1 && (
+              <div className="row mb" style={{ gap: 6, flexWrap: 'wrap' }}>
+                {readyVideos.map((v) => {
+                  const isSel = activePreview.video_url === v.video_url && !selectedRecId;
+                  return (
+                    <button
+                      key={v.asset_id}
+                      className={`btn sm ${isSel ? 'primary' : ''}`}
+                      onClick={() => { setSelectedAssetId(v.asset_id); setSelectedRecId(''); }}
+                    >
+                      {v.title} ({v.duration_sec ? `${Number(v.duration_sec).toFixed(1)}s` : 'video'})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div style={{ background: '#000', borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)' }}>
+              <video
+                key={activePreview.video_url}
+                controls
+                preload="metadata"
+                playsInline
+                poster={activePreview.thumbnail_url || undefined}
+                src={activePreview.video_url}
+                style={{ width: '100%', maxHeight: 440, display: 'block', background: '#000' }}
+              >
+                Your browser does not support inline video playback.
+              </video>
+            </div>
+
+            <div className="row mt" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+              <div>
+                <strong style={{ fontSize: 15 }}>{activePreview.title}</strong>
+                <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <span className={`badge ${activePreview.asset_role === 'final' ? 'ok' : 'warn'}`}>
+                    {activePreview.asset_role === 'final' ? 'FINAL PRODUCTION' : 'PREVIEW CLIP'}
+                  </span>
+                  {activePreview.duration_sec && <span className="badge info">{Number(activePreview.duration_sec).toFixed(2)}s</span>}
+                  {activePreview.width && activePreview.height && <span className="badge info">{activePreview.width}×{activePreview.height}</span>}
+                  {activePreview.provider && <span className="badge info">{activePreview.provider}</span>}
+                  {activePreview.size_bytes > 0 && <span className="muted" style={{ fontSize: 12 }}>{(activePreview.size_bytes / 1024).toFixed(1)} KB</span>}
+                  {activePreview.qa_score !== null && activePreview.qa_score !== undefined && (
+                    <span className="badge ok">QA {activePreview.qa_score}</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <a className="btn sm" href={activePreview.video_url} target="_blank" rel="noreferrer">
+                  <ExternalLink size={12} /> Open Video File
+                </a>
+                {activePreview.project_id && !activePreview.staged_record_id && (
+                  <button className="btn sm primary" onClick={() => stageYT(activePreview.project_id)}>
+                    Stage for YouTube (Private)
+                  </button>
+                )}
+                {activePreview.staged_record_id && activePreview.approval_status !== 'approved' && (
+                  <button
+                    className="btn sm primary"
+                    onClick={() => api.approvePublish(activePreview.staged_record_id, { privacy_status: 'private', approve: true }).then(() => { setMsg('Approved for Private upload.'); return load(); })}
+                  >
+                    <CheckCircle2 size={12} /> Approve Private
+                  </button>
+                )}
+                {activePreview.staged_record_id && activePreview.approval_status === 'approved' && activePreview.publish_status !== 'published' && (
+                  <button
+                    className="btn sm primary"
+                    onClick={() => api.uploadYouTube(activePreview.staged_record_id).then((res) => { if (!res.ok) setErrMsg(res.error); else setMsg('Uploaded privately to YouTube!'); return load(); })}
+                  >
+                    Upload Private to YouTube
+                  </button>
+                )}
+              </div>
+            </div>
+            {!ytAcct && (
+              <div className="muted mt" style={{ fontSize: 12 }}>
+                YouTube `.env` credentials are saved — complete the 1-time Google login below before uploading.
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {msg && <div className="alert ok mb">{msg}</div>}
+      {errMsg && <div className="alert err mb">{errMsg}</div>}
+
       <div className="grid-2">
         <div className="card">
           <h3>YouTube Official API (Private-First)</h3>
           <p className="muted">Uses YouTube Data API v3 (`videos.insert` 100/day bucket). Refresh tokens expire every 7 days while Google OAuth consent screen is in Testing mode.</p>
-          <button className="btn primary mt" onClick={connectYT}>Connect YouTube via OAuth 2.0</button>
+          {ytAcct ? (
+            <div className="row mt" style={{ gap: 8 }}>
+              <span className="badge ok">Connected: {ytAcct.handle}</span>
+              <button className="btn sm" onClick={connectYT}>Reconnect OAuth</button>
+            </div>
+          ) : (
+            <button className="btn primary mt" onClick={connectYT}>Connect YouTube via OAuth 2.0</button>
+          )}
         </div>
         <div className="card">
           <h3>Instagram Official API Eligibility</h3>
@@ -1100,25 +1276,32 @@ export function PublishingView() {
         </div>
       </div>
 
-      {msg && <div className="alert err mt">{msg}</div>}
-
       <div className="card mt">
         <h3>Publishing Queue &amp; History ({data.records.length})</h3>
-        {data.records.length === 0 ? <p className="muted">No staged uploads yet. Completing a project workflow automatically stages it here as Private Pending Approval.</p> : (
+        {data.records.length === 0 ? <p className="muted">No staged uploads yet. Watch a video above and click &quot;Stage for YouTube (Private)&quot;.</p> : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Title</th><th>Platform</th><th>Privacy</th><th>Approval</th><th>Status</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Title</th><th>Preview</th><th>Platform</th><th>Privacy</th><th>Approval</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>
                 {data.records.map((r: any) => (
                   <tr key={r.id}>
                     <td><strong>{r.title}</strong>{r.external_url && <div><a href={r.external_url} target="_blank" rel="noreferrer">{r.external_url}</a></div>}{r.error_message && <div className="muted" style={{ color: '#fb7185' }}>{r.error_message}</div>}</td>
+                    <td>
+                      {r.video_url ? (
+                        <button className="btn sm" onClick={() => { setSelectedRecId(r.id); setSelectedAssetId(''); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+                          <Play size={11} /> Watch
+                        </button>
+                      ) : (
+                        <span className="muted" style={{ fontSize: 11 }}>Archived / Missing</span>
+                      )}
+                    </td>
                     <td>{r.platform}</td>
                     <td><span className="badge info">{r.privacy_status}</span></td>
                     <td><span className={`badge ${statusBadge(r.approval_status)}`}>{r.approval_status}</span></td>
                     <td><span className={`badge ${statusBadge(r.publish_status)}`}>{r.publish_status}</span></td>
                     <td className="row" style={{ gap: 6 }}>
                       {r.approval_status !== 'approved' && <button className="btn sm" onClick={() => api.approvePublish(r.id, { privacy_status: 'private', approve: true }).then(load)}><CheckCircle2 size={12} /> Approve Private</button>}
-                      {r.platform === 'youtube' && r.approval_status === 'approved' && r.publish_status !== 'published' && <button className="btn sm primary" onClick={() => api.uploadYouTube(r.id).then((res) => { if (!res.ok) setMsg(res.error); load(); })}>Upload</button>}
+                      {r.platform === 'youtube' && r.approval_status === 'approved' && r.publish_status !== 'published' && <button className="btn sm primary" onClick={() => api.uploadYouTube(r.id).then((res) => { if (!res.ok) setErrMsg(res.error); load(); })}>Upload</button>}
                       {r.has_export_pack && <a className="btn sm" href={`/api/publishing/${r.id}/download-pack`}><Download size={12} /> Export ZIP</a>}
                     </td>
                   </tr>
@@ -1493,7 +1676,7 @@ export function LibraryView() {
   const [cleaning, setCleaning] = useState(false);
   const [cleanupMsg, setCleanupMsg] = useState('');
   const [filter, setFilter] = useState('');
-  const [roleFilter, setRoleFilter] = useState('final');
+  const [roleFilter, setRoleFilter] = useState('');
 
   const load = useCallback(async () => {
     const [r, p, aud, arc] = await Promise.all([

@@ -382,6 +382,10 @@ class LibraryCleanupService:
         asset.asset_role = str(meta.get("original_role") or "preview")
         meta.pop("archived_at", None)
         asset.extra_meta = meta
+        if asset.project_id:
+            proj = db.query(ContentProject).filter(ContentProject.id == asset.project_id).first()
+            if proj and not proj.final_video_asset_id:
+                proj.final_video_asset_id = asset.id
         db.commit()
         return {"ok": True, "asset_id": asset.id, "restored_role": asset.asset_role, "file_path": asset.file_path}
 
