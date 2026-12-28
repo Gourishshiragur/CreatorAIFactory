@@ -257,8 +257,20 @@ export function AcademyLessonViewer({
               <div style={{ display: 'grid', gap: 10 }}>
                 <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                   <strong>Hands-On Lab ({String(c.lab_runner || 'manual').toUpperCase()})</strong>
-                  <span className="badge info">{c.language}</span>
+                  <div className="row" style={{ gap: 6 }}>
+                    {detail.execution_badge?.execution_mode_label && (
+                      <span className={`badge ${detail.execution_badge.execution_mode_label === 'ACTUAL EXECUTION' ? 'ok' : (detail.execution_badge.execution_mode_label === 'LOCAL SIMULATION' ? 'warn' : 'danger')}`}>
+                        {detail.execution_badge.execution_mode_label}
+                      </span>
+                    )}
+                    <span className="badge info">{c.language}</span>
+                  </div>
                 </div>
+                {detail.execution_badge?.honesty_note && (
+                  <div className="muted" style={{ fontSize: 11.5 }}>
+                    <strong>Engine:</strong> {detail.execution_badge.engine} — {detail.execution_badge.honesty_note}
+                  </div>
+                )}
                 <p style={{ margin: 0 }}><strong>Objective:</strong> {c.objective}</p>
                 <p className="muted" style={{ margin: 0 }}><strong>Scenario:</strong> {c.scenario} · <strong>Input:</strong> {c.input_data}</p>
                 <ol style={{ margin: '2px 0', paddingLeft: 18 }}>{(c.steps || []).map((s: string) => <li key={s}>{s}</li>)}</ol>

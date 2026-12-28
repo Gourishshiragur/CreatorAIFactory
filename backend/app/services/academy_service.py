@@ -1049,7 +1049,7 @@ class AcademyService:
             cols = [d[0] for d in (rel.description or [])]
             rows = [[str(v) if v is not None else None for v in r] for r in rel.fetchmany(50)]
             ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            return {"ok": True, "engine": f"DuckDB {duckdb.__version__} (in-memory)", "columns": cols, "rows": rows, "row_count": len(rows), "elapsed_ms": ms}
+            return {"ok": True, "execution_mode_label": "ACTUAL EXECUTION", "engine": f"DuckDB {duckdb.__version__} (in-memory)", "columns": cols, "rows": rows, "row_count": len(rows), "elapsed_ms": ms}
         except Exception as exc:
             return {"ok": False, "error": str(exc)[:300]}
         finally:
@@ -1156,6 +1156,7 @@ class AcademyService:
             ms = round((time.perf_counter() - t0) * 1000.0, 2)
             return {
                 "ok": True,
+                "execution_mode_label": "ACTUAL EXECUTION",
                 "engine": "Python 3.12 (restricted sandbox, local)",
                 "stdout": buf.getvalue()[:3000],
                 "result": repr(env.get("result"))[:600] if "result" in env else None,
@@ -1178,6 +1179,7 @@ class AcademyService:
             after_max = (normal_rows // 200) + 120_000  # split + salted hot keys across 200 tasks
             return {
                 "ok": True,
+                "execution_mode_label": "LOCAL SIMULATION",
                 "mode": "SIMULATION",
                 "sim_type": "spark_skew_aqe",
                 "note": "Local Python mathematical simulation (PySpark is NOT installed in backend/.venv; JDK 17 IS present).",
@@ -1188,6 +1190,7 @@ class AcademyService:
         if sim_type == "adf_watermark_partial_load":
             return {
                 "ok": True,
+                "execution_mode_label": "LOCAL SIMULATION",
                 "mode": "SIMULATION",
                 "sim_type": "adf_watermark_partial_load",
                 "note": "Local ADF orchestration simulation (no Azure subscription connected).",
@@ -1218,6 +1221,7 @@ class AcademyService:
             v1 = [list(map(str, r)) for r in con.execute("SELECT * FROM dim_v1 ORDER BY customer_id, version").fetchall()]
             return {
                 "ok": True,
+                "execution_mode_label": "LOCAL SIMULATION",
                 "mode": "SIMULATION (backed by real DuckDB SQL)",
                 "sim_type": "delta_scd2_merge",
                 "delta_log_versions": [
@@ -1247,9 +1251,12 @@ class AcademyService:
             .filter(AcademyLessonProgress.module_number == module_number)
             .all()
         }
+        from app.services.engine_capability_registry import classify_lab_execution
         out = []
         for r in rows:
             pr = pmap.get(r.slug)
+            c_sec = r.lesson_c_handson or {}
+            ebadge = classify_lab_execution(c_sec.get("lab_runner", "manual"), c_sec.get("sim_type", ""), r.module_number)
             out.append({
                 "id": r.id,
                 "slug": r.slug,
@@ -1258,7 +1265,8 @@ class AcademyService:
                 "title": r.title,
                 "difficulty": r.difficulty,
                 "estimated_minutes": r.estimated_minutes,
-                "lab_runner": (r.lesson_c_handson or {}).get("lab_runner", "manual"),
+                "lab_runner": c_sec.get("lab_runner", "manual"),
+                "execution_mode_label": ebadge["execution_mode_label"],
                 "quiz_count": len((r.lesson_g_assessment or {}).get("mcqs") or []),
                 "status": pr.status if pr else "not_started",
                 "quiz_score": pr.quiz_score if pr else None,
@@ -1320,6 +1328,9 @@ class AcademyService:
         prev_l = all_nav[cur_i - 1] if cur_i > 0 else None
         next_l = all_nav[cur_i + 1] if (0 <= cur_i < len(all_nav) - 1) else None
 
+        from app.services.engine_capability_registry import classify_lab_execution
+        c_sec = row.lesson_c_handson or {}
+        exec_badge = classify_lab_execution(c_sec.get("lab_runner", "manual"), c_sec.get("sim_type", ""), row.module_number)
         return {
             "id": row.id,
             "slug": row.slug,
@@ -1328,6 +1339,7 @@ class AcademyService:
             "title": row.title,
             "difficulty": row.difficulty,
             "estimated_minutes": row.estimated_minutes,
+            "execution_badge": exec_badge,
             "lesson_a_foundation": row.lesson_a_foundation,
             "lesson_b_internal": row.lesson_b_internal,
             "lesson_c_handson": row.lesson_c_handson,

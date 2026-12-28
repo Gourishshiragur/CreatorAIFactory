@@ -133,6 +133,7 @@ export const api = {
   planClaymation: (body: { prompt: string; strategy?: string; mood?: string; duration_sec?: number }) =>
     req<any>('/animation/plan-claymation', { method: 'POST', body: JSON.stringify(body) }),
   academyCoverageMatrix: () => req<any>('/academy/coverage-matrix'),
+  academyCapabilities: (probeLive = true) => req<any>(`/academy/capabilities?probe_live=${probeLive}`),
   renderClaymation: (body: { duration_sec?: number; quality_preset?: string; mood?: string }) =>
     req<any>('/animation/render-claymation', { method: 'POST', body: JSON.stringify(body) }),
 

@@ -96,6 +96,7 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
   const [chResult, setChResult] = useState<any>(null);
   const [compData, setCompData] = useState<any>(null);
   const [coverageData, setCoverageData] = useState<any>(null);
+  const [capData, setCapData] = useState<any>(null);
   const [sqlQuery, setSqlQuery] = useState(
     "SELECT COALESCE(customer_id, 'NULL') AS key_id, COUNT(*) AS order_cnt, ROUND(SUM(amount), 2) AS total_amt\nFROM orders\nGROUP BY 1\nORDER BY order_cnt DESC"
   );
@@ -138,7 +139,9 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
       } else if (section === 'competencies') {
         setCompData(await api.academyCompetencies());
       } else if (section === 'coverage') {
-        setCoverageData(await api.academyCoverageMatrix());
+        const [cov, cap] = await Promise.all([api.academyCoverageMatrix(), api.academyCapabilities(true)]);
+        setCoverageData(cov);
+        setCapData(cap);
       }
     } catch (e: any) {
       setMsg(e?.message || 'Failed loading Academy data.');
@@ -697,9 +700,44 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
         </div>
       )}
 
-      {/* COMPLETE 14-DOMAIN LIFECYCLE COVERAGE MATRIX */}
+      {/* COMPLETE 14-DOMAIN LIFECYCLE COVERAGE MATRIX + 10-ENGINE CAPABILITY REGISTRY */}
       {section === 'coverage' && coverageData && (
-        <div className="card">
+        <div style={{ display: 'grid', gap: 16 }}>
+          {capData && (
+            <div className="card">
+              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <h3 style={{ margin: 0 }}>Multi-Engine Capability Registry ({capData.summary?.total_engines} Engines)</h3>
+                <div className="row" style={{ gap: 6 }}>
+                  <span className="badge ok">Actual: {capData.summary?.actual_execution}</span>
+                  <span className="badge warn">Simulated: {capData.summary?.local_simulation}</span>
+                  <span className="badge danger">External Req: {capData.summary?.external_platform_required}</span>
+                </div>
+              </div>
+              <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                Strict honesty rule: <strong>DuckDB is NEVER treated as a universal replacement</strong> for PySpark, Delta Lake, Azure Data Factory, Databricks, or Kafka.
+              </p>
+              <div className="table-wrap mt">
+                <table>
+                  <thead><tr><th>Engine</th><th>Mode</th><th>Version / Status</th><th>Hardware / Requirements</th><th>Honesty Guard &amp; Missing</th></tr></thead>
+                  <tbody>
+                    {(capData.engines || []).map((e: any) => (
+                      <tr key={e.engine_id}>
+                        <td><strong>{e.required_engine}</strong><div className="muted" style={{ fontSize: 10.5 }}>{e.installed_engine}</div></td>
+                        <td><span className={`badge ${e.execution_mode_label === 'ACTUAL EXECUTION' ? 'ok' : (e.execution_mode_label === 'LOCAL SIMULATION' ? 'warn' : 'danger')}`}>{e.execution_mode_label}</span></td>
+                        <td style={{ fontSize: 11.5 }}>{e.available_version}</td>
+                        <td className="muted" style={{ fontSize: 11 }}>{e.hardware_requirements}</td>
+                        <td className="muted" style={{ fontSize: 11 }}>
+                          <div>{e.never_substitute_note}</div>
+                          {(e.missing_capabilities || []).length > 0 && <div style={{ color: '#f59e0b', marginTop: 2 }}>Missing: {e.missing_capabilities[0]}</div>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          <div className="card">
           <h3>Engineering Lifecycle Coverage Matrix ({coverageData.total_domains} Domains)</h3>
           <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
             <span className="badge ok">Live CAIF Sources: {(coverageData.caif_live_sources_connected || []).join(', ')}</span>
@@ -723,6 +761,7 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       )}
 

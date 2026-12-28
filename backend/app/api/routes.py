@@ -2110,6 +2110,12 @@ def academy_coverage_matrix(db: Session = Depends(get_db)):
     return AcademyService().get_coverage_matrix(db)
 
 
+@router.get("/academy/capabilities")
+def academy_engine_capabilities(probe_live: bool = True):
+    from app.services.engine_capability_registry import get_engine_capability_registry
+    return get_engine_capability_registry(probe_live=probe_live)
+
+
 @router.post("/academy/labs/run-python")
 def academy_run_python_lab(body: dict[str, Any]):
     from app.services.academy_service import AcademyService
