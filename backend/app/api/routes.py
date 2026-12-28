@@ -218,6 +218,7 @@ class TTSIn(BaseModel):
     voice_hint: str = ""
     language: str = "hi"
     voice_role: str = "man"
+    allow_local_fallback: bool | None = None
 
 
 class MusicIn(BaseModel):
@@ -397,7 +398,7 @@ def resources(db: Session = Depends(get_db)):
         "cloud_gpu": CloudVideoAdapter().list_candidates(),
         "recommended_concurrency": 1 if (not hw.get("has_cuda") or hw.get("total_ram_mb", 0) <= 18000) else cfg.caif_max_heavy_concurrency,
         "jobs_summary": {
-            "active": [{"id": j.id, "type": j.job_type, "progress": j.progress_pct, "step": j.current_step} for j in active_rows],
+            "active": [{"id": j.id, "type": j.job_type, "progress": j.progress_pct, "step": j.current_stage} for j in active_rows],
             "queued": [{"id": j.id, "type": j.job_type, "priority": j.priority, "status": j.status} for j in queued_rows],
             "blocked": [{"id": j.id, "type": j.job_type, "status": j.status, "reason": j.error_message or j.waiting_reason or "Awaiting free quota/provider"} for j in blocked_rows],
         },
@@ -1559,7 +1560,12 @@ def generate_tts(body: TTSIn, db: Session = Depends(get_db)):
     use_hindi_piper = body.language.lower().startswith("hi") or has_devanagari
     engine = AudioEngine()
     if use_hindi_piper:
-        res = engine.synthesize_hindi_best(body.text, out_wav, voice_role=body.voice_role or "narrator")
+        res = engine.synthesize_hindi_best(
+            body.text,
+            out_wav,
+            voice_role=body.voice_role or "narrator",
+            allow_local_fallback=body.allow_local_fallback,
+        )
         if not res.get("ok"):
             raise HTTPException(
                 status_code=503,

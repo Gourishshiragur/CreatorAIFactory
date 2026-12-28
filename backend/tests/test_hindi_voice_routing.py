@@ -64,6 +64,7 @@ def test_hindi_tts_routes_to_piper_never_sapi5():
         "text": "यात्रीगण कृपया ध्यान दें, काली ट्रेन आ रही है।",
         "language": "hi",
         "voice_role": "announcer",
+        "allow_local_fallback": True,
     })
     assert r.status_code == 200
     body = r.json()

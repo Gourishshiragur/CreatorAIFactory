@@ -37,7 +37,7 @@ def test_capability_router_honest_zero_budget_enforcement():
     assert cat["gemini_free_tts"].extra["model"] == "gemini-3.8-flash-tts"
     assert cat["gemini_free_lite_tts"].extra["model"] == "gemini-3.8-flash-lite-tts"
     assert cat["gemini_video_paid"].status == "disabled_paid"
-    assert cat["suno_udio"].status == "disabled_policy"
+    assert cat["suno_udio"].status == "disabled_paid"
 
     # Veo 3.1 native audio/video MUST stay blocked at ₹0
     nat = route_capability("native_audio_video")

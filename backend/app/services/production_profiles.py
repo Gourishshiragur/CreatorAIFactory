@@ -90,6 +90,9 @@ def get_production_profile(category_id: str) -> dict[str, Any]:
     return PRODUCTION_PROFILES["tech"]
 
 
+from app.services.production_script import strip_non_spoken_directions
+
+
 def build_scene_audio_plan(
     scenes: list[dict[str, Any]],
     category_id: str,
@@ -113,12 +116,15 @@ def build_scene_audio_plan(
         ]
         if phase in ("climax", "twist", "chorus"):
             sfx_list.append({"type": sfx_pal[(idx + 1) % len(sfx_pal)], "at_sec": round(t_cursor + dur * 0.6, 2), "volume": 0.60})
+        raw_dlg = str(sc.get("dialogue") or "")
+        clean_dlg = strip_non_spoken_directions(raw_dlg)
         cues.append({
             "scene_index": sc.get("index", idx + 1),
             "scene_title": sc.get("title", f"Scene {idx + 1}"),
             "start_sec": round(t_cursor, 2),
             "duration_sec": dur,
-            "dialogue_text": str(sc.get("caption") or sc.get("beat") or ""),
+            "visual_beat": str(sc.get("beat") or sc.get("caption") or ""),
+            "dialogue_text": clean_dlg,  # Strictly spoken dialogue only — NEVER visual beat/camera notes!
             "voice_identity": f"{sc.get('character_name', prof['default_character'])} ({language})",
             "voice_status": "native_tts_ready" if native_voice_available else f"unavailable_{language}_voice",
             "music_mood": prof["music_mood"],

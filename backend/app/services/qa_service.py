@@ -137,6 +137,7 @@ class QualityAssuranceService:
                 loudness = self.ff.measure_loudness(video_path)
                 checks["audio_loudness"] = loudness
                 mean_db = loudness.get("mean_volume_db")
+                max_db = loudness.get("max_volume_db")
                 if mean_db is not None and mean_db < -38.0:
                     defects.append(f"Audio track is effectively silent (mean_volume {mean_db:.1f} dB).")
                     score -= 35
@@ -147,6 +148,15 @@ class QualityAssuranceService:
                     )
                     score -= 25
                     revision_stage = revision_stage or "audio_production"
+                if max_db is not None and max_db >= -0.2:
+                    checks["clipping_risk"] = True
+                    defects.append(
+                        f"Audio clipping detected (max_volume {max_db:.1f} dB >= -0.2 dBTP). Apply true-peak limiter."
+                    )
+                    score -= 20
+                    revision_stage = revision_stage or "audio_production"
+                else:
+                    checks["clipping_risk"] = False
 
         # 3. Scene continuity, screenplay completeness & minimum motion beats
         checks["scene_count"] = scenes_count
