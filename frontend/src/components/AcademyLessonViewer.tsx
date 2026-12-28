@@ -10,6 +10,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { api } from '../api';
+import { AnimatedDiagramsPanel } from './AnimatedDiagrams';
 
 type LessonTab = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'source';
 
@@ -45,6 +46,7 @@ export function AcademyLessonViewer({
   const [tutorRes, setTutorRes] = useState<any>(null);
   const [tutorBusy, setTutorBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showAnim, setShowAnim] = useState(false);
   const [err, setErr] = useState('');
 
   const loadModuleLessons = useCallback(async () => {
@@ -250,6 +252,12 @@ export function AcademyLessonViewer({
                 <div><strong>Internal Execution:</strong><p style={{ margin: '4px 0' }}>{b.internal_execution}</p></div>
                 <div><strong>Data Flow:</strong> <code>{b.data_flow}</code></div>
                 <div><strong>Lifecycle:</strong><ul style={{ margin: '4px 0', paddingLeft: 18 }}>{(b.lifecycle || []).map((x: string) => <li key={x}>{x}</li>)}</ul></div>
+                <div>
+                  <button className="btn sm primary" onClick={() => setShowAnim((v) => !v)}>
+                    {showAnim ? 'Hide Interactive Animation' : 'Play Interactive Animation (In-App)'}
+                  </button>
+                  {showAnim && <div className="mt"><AnimatedDiagramsPanel /></div>}
+                </div>
               </div>
             )}
 

@@ -105,14 +105,31 @@ export default function App() {
   const [languages, setLanguages] = useState<any[]>([]);
   const [backendOk, setBackendOk] = useState<boolean>(false);
   const [connError, setConnError] = useState<string>('');
+  const [ytConnected, setYtConnected] = useState<boolean>(false);
+  const [readyNotice, setReadyNotice] = useState<{ id: string; title: string; url: string } | null>(null);
 
   const loadCore = useCallback(async () => {
     try {
-      const [ov, cat] = await Promise.all([api.overview(), api.catalog()]);
+      const [ov, cat, pub] = await Promise.all([
+        api.overview(),
+        api.catalog(),
+        api.publishing().catch(() => null),
+      ]);
       setOverview(ov);
       setCategories(cat.categories || []);
       setFormats(cat.format_profiles || []);
       setLanguages(cat.languages || []);
+      const ytAcct = (pub?.accounts || []).find((a: any) => a.platform === 'youtube' && a.status === 'connected');
+      setYtConnected(Boolean(ytAcct));
+      // Show one-time notification banner whenever a newly completed video project is ready
+      const readyProj = (ov?.recent_projects || []).find((p: any) => Boolean(p.final_video_url));
+      if (readyProj) {
+        let seen: string[] = [];
+        try { seen = JSON.parse(localStorage.getItem('caif_seen_ready_videos') || '[]'); } catch { seen = []; }
+        if (!seen.includes(readyProj.id)) {
+          setReadyNotice({ id: readyProj.id, title: readyProj.title, url: readyProj.final_video_url });
+        }
+      }
       setBackendOk(true);
       setConnError('');
     } catch (e: any) {
@@ -120,6 +137,16 @@ export default function App() {
       setConnError(e?.message || 'Backend API unreachable at http://127.0.0.1:8000');
     }
   }, []);
+
+  const dismissNotice = () => {
+    if (readyNotice) {
+      try {
+        const seen: string[] = JSON.parse(localStorage.getItem('caif_seen_ready_videos') || '[]');
+        if (!seen.includes(readyNotice.id)) localStorage.setItem('caif_seen_ready_videos', JSON.stringify([...seen, readyNotice.id].slice(-50)));
+      } catch { /* ignore */ }
+    }
+    setReadyNotice(null);
+  };
 
   useEffect(() => {
     loadCore();
@@ -179,6 +206,19 @@ export default function App() {
           {connError && (
             <div className="alert err">
               <strong>Backend offline:</strong> {connError}. Start with <code>scripts\start_caif.ps1</code>.
+            </div>
+          )}
+
+          {readyNotice && (
+            <div className="alert ok mb" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <strong>Video Ready!</strong> <span>"{readyNotice.title}" finished rendering — </span>
+                <span className="muted">{ytConnected ? 'YouTube connected (ready for private-first publish).' : 'YouTube OAuth not completed yet (click Publish to authorize).'}</span>
+              </div>
+              <div className="row" style={{ gap: 6 }}>
+                <button className="btn sm primary" onClick={() => { dismissNotice(); navigate('publishing'); }}>Open Ready Video to Publish</button>
+                <button className="btn sm" onClick={dismissNotice}>Dismiss</button>
+              </div>
             </div>
           )}
 

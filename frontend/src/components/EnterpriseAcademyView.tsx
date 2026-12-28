@@ -38,36 +38,56 @@ type AcademySection =
   | 'progress'
   | 'competencies';
 
-const NAV_GROUPS: { group: string; items: { id: AcademySection; label: string }[] }[] = [
+const TOP_TABS: { id: string; label: string; defaultSection: AcademySection; items: { id: AcademySection; label: string }[] }[] = [
   {
-    group: 'LEARNING CENTRE',
+    id: 'learn',
+    label: '1 · Learn (24 Modules)',
+    defaultSection: 'home',
     items: [
-      { id: 'home', label: 'Academy Home' },
-      { id: 'de', label: 'Data Engineering (1–13)' },
-      { id: 'genai', label: 'Generative AI (14–17)' },
-      { id: 'agentic', label: 'Agentic AI & MCP (18–24)' },
+      { id: 'home', label: 'Guided 2-Hr Session' },
+      { id: 'de', label: 'Data Eng (1–13)' },
+      { id: 'genai', label: 'GenAI (14–17)' },
+      { id: 'agentic', label: 'Agentic & MCP (18–24)' },
     ],
   },
   {
-    group: 'ENGINEERING KNOWLEDGE',
+    id: 'animations',
+    label: '2 · Animations',
+    defaultSection: 'animations',
+    items: [
+      { id: 'animations', label: 'Interactive Architecture Diagrams' },
+    ],
+  },
+  {
+    id: 'labs',
+    label: '3 · Labs & Engines',
+    defaultSection: 'sql_lab',
+    items: [
+      { id: 'sql_lab', label: 'SQL / Python / Simulators' },
+      { id: 'coverage', label: '10-Engine Registry & Matrix' },
+    ],
+  },
+  {
+    id: 'incidents',
+    label: '4 · Incidents & Agents',
+    defaultSection: 'incidents',
     items: [
       { id: 'incidents', label: 'Incident Library' },
-      { id: 'journal', label: 'Experience Journal' },
+      { id: 'journal', label: 'CAIF Agent Experience' },
+      { id: 'simulator', label: 'Incident Simulator' },
       { id: 'adrs', label: 'ADRs' },
       { id: 'source', label: 'CAIF Source Explorer' },
     ],
   },
   {
-    group: 'PRACTICAL & PROGRESS',
+    id: 'progress',
+    label: '5 · Progress & Design',
+    defaultSection: 'competencies',
     items: [
-      { id: 'animations', label: 'Animated Diagrams' },
-      { id: 'sql_lab', label: 'Labs & Simulators' },
-      { id: 'coverage', label: 'Lifecycle Matrix' },
-      { id: 'simulator', label: 'Incident Simulator' },
-      { id: 'design', label: 'Design Challenges' },
-      { id: 'github_cases', label: 'GitHub Case Studies' },
       { id: 'competencies', label: 'Competencies' },
+      { id: 'design', label: 'Design Challenges' },
       { id: 'progress', label: 'My Learning' },
+      { id: 'github_cases', label: 'GitHub Case Studies' },
     ],
   },
 ];
@@ -205,24 +225,37 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
           <span className="badge ok">₹0 Local Academy</span>
         </div>
 
-        <div className="mt" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-          {NAV_GROUPS.map((g) => (
-            <div key={g.group} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div className="muted" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.5 }}>{g.group}</div>
+        {(() => {
+          const activeGroup = TOP_TABS.find((t) => t.items.some((i) => i.id === section)) || TOP_TABS[0];
+          return (
+            <div className="mt" style={{ display: 'grid', gap: 8 }}>
               <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                {g.items.map((it) => (
+                {TOP_TABS.map((t) => (
                   <button
-                    key={it.id}
-                    className={`btn sm ${section === it.id ? 'primary' : ''}`}
-                    onClick={() => { setSection(it.id); setSelectedMod(null); setSelectedInc(null); setSearch(''); }}
+                    key={t.id}
+                    className={`btn ${activeGroup.id === t.id ? 'primary' : ''}`}
+                    onClick={() => { setSection(t.defaultSection); setSelectedMod(null); setSelectedInc(null); setSearch(''); }}
                   >
-                    {it.label}
+                    {t.label}
                   </button>
                 ))}
               </div>
+              {activeGroup.items.length > 1 && (
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap', paddingTop: 4, borderTop: '1px solid rgba(148,163,184,0.18)' }}>
+                  {activeGroup.items.map((it) => (
+                    <button
+                      key={it.id}
+                      className={`btn sm ${section === it.id ? 'primary' : ''}`}
+                      onClick={() => { setSection(it.id); setSelectedMod(null); setSelectedInc(null); setSearch(''); }}
+                    >
+                      {it.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-          ))}
-        </div>
+          );
+        })()}
         {msg && <div className="alert ok mt">{msg}</div>}
       </div>
 

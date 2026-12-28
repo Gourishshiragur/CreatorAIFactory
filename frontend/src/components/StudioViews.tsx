@@ -88,22 +88,35 @@ export function OverviewView({ overview, onNavigate, onRefresh }: { overview: Ov
       </div>
 
       <div className="card mt">
-        <h3>Recent Projects</h3>
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <h3 style={{ margin: 0 }}>Recent Projects &amp; Ready Videos</h3>
+          <button className="btn sm primary" onClick={() => onNavigate('publishing')}>Open Publishing Queue</button>
+        </div>
         {overview.recent_projects.length === 0 ? (
           <p className="muted">No projects yet. Create one in Production Studio.</p>
         ) : (
-          <div className="grid-3">
-            {overview.recent_projects.map((p) => (
-              <div key={p.id} className="card" style={{ background: 'var(--surface-2)' }}>
-                {p.thumbnail_url && <img src={p.thumbnail_url} alt={p.title} className="thumb mb" style={{ height: 120 }} />}
-                <strong>{p.title}</strong>
-                <div className="row mt" style={{ gap: 6 }}>
-                  <span className="badge info">{p.category}</span>
-                  <span className={`badge ${statusBadge(p.status)}`}>{p.status}</span>
-                  {p.qa_score !== null && <span className="badge ok">QA {p.qa_score}</span>}
+          <div className="grid-3 mt">
+            {overview.recent_projects.map((p) => {
+              const hasVideo = Boolean(p.final_video_url);
+              return (
+                <div
+                  key={p.id}
+                  className="card"
+                  style={{ background: 'var(--surface-2)', cursor: hasVideo ? 'pointer' : 'default', borderColor: hasVideo ? '#22c55e' : undefined }}
+                  onClick={() => hasVideo && onNavigate('publishing')}
+                  title={hasVideo ? 'Click to open ready video in Publishing' : 'Video not ready yet'}
+                >
+                  {p.thumbnail_url && <img src={p.thumbnail_url} alt={p.title} className="thumb mb" style={{ height: 120 }} />}
+                  <strong>{p.title}</strong>
+                  <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    <span className="badge info">{p.category}</span>
+                    <span className={`badge ${statusBadge(p.status)}`}>{p.status}</span>
+                    {p.qa_score !== null && <span className="badge ok">QA {p.qa_score}</span>}
+                    {hasVideo && <span className="badge ok">Ready · Click to Publish →</span>}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
