@@ -1,0 +1,72 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+backend/.venv/
+.venv/
+venv/
+
+# Environment & Secrets (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+client_secret*.json
+credentials*.json
+token*.json
+*oauth*.json
+secrets/
+
+# Databases & Checkpoints
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Generated Media & Local Storage
+media/audio/*
+!media/audio/.gitkeep
+media/images/*
+!media/images/.gitkeep
+media/thumbnails/*
+!media/thumbnails/.gitkeep
+media/video/*
+!media/video/.gitkeep
+storage/exports/*
+!storage/exports/.gitkeep
+storage/jobs/*
+!storage/jobs/.gitkeep
+storage/projects/*
+!storage/projects/.gitkeep
+storage/cache/*
+storage/models/*
+!storage/models/.gitkeep
+storage/*.key
+storage/secrets/*
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/tsconfig.tsbuildinfo
+npm-debug.log*
+
+# Logs & Temp
+*.log
+logs/
+tmp/
+temp/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

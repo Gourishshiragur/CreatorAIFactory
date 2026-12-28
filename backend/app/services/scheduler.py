@@ -1,0 +1,231 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.database.models import ContentProject, ProductionJob
+from app.database.session import session_scope
+from app.providers.hardware import check_resource_guard
+from app.workflows.orchestrator import CAIFOrchestrator
+
+logger = logging.getLogger(__name__)
+
+WORKER_ID = f"caif-worker-{os.getpid()}"
+HEAVY_JOB_TYPES = {"full_production", "render_2d", "render_3d"}
+
+
+def recover_interrupted_jobs(db: Session) -> int:
+    """Crash recovery: reset any jobs stuck in 'running' from an abrupt shutdown back to 'pending'."""
+    stuck = db.query(ProductionJob).filter(ProductionJob.status == "running").all()
+    for job in stuck:
+        job.status = "pending"
+        job.locked_by = None
+        job.locked_at = None
+        job.current_stage = "recovered_after_restart"
+        job.next_run_at = datetime.now(timezone.utc)
+    if stuck:
+        db.commit()
+    return len(stuck)
+
+
+def enqueue_job(
+    db: Session,
+    workspace_id: str,
+    job_type: str,
+    payload: dict[str, Any],
+    project_id: str | None = None,
+    priority: int = 5,
+    idempotency_key: str | None = None,
+    scheduled_for: datetime | None = None,
+) -> ProductionJob:
+    if idempotency_key:
+        existing = db.query(ProductionJob).filter(ProductionJob.idempotency_key == idempotency_key).first()
+        if existing:
+            return existing
+    job = ProductionJob(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        job_type=job_type,
+        priority=max(1, min(10, priority)),
+        status="pending",
+        progress_pct=0,
+        current_stage="queued",
+        payload=payload,
+        idempotency_key=idempotency_key,
+        next_run_at=scheduled_for or datetime.now(timezone.utc),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def _claim_next_job(db: Session) -> ProductionJob | None:
+    now = datetime.now(timezone.utc)
+    candidates = (
+        db.query(ProductionJob)
+        .filter(
+            ProductionJob.status.in_(["pending", "waiting_for_quota"]),
+            ProductionJob.cancel_requested == False,
+            ProductionJob.next_run_at <= now,
+        )
+        .order_by(ProductionJob.priority.asc(), ProductionJob.created_at.asc())
+        .limit(10)
+        .all()
+    )
+    for job in candidates:
+        if job.job_type in HEAVY_JOB_TYPES:
+            ok, reason = check_resource_guard()
+            if not ok:
+                job.waiting_reason = reason
+                job.current_stage = "waiting_for_resources"
+                job.next_run_at = now + timedelta(seconds=30)
+                db.commit()
+                continue
+        job.status = "running"
+        job.locked_by = WORKER_ID
+        job.locked_at = now
+        job.started_at = job.started_at or now
+        job.attempts += 1
+        job.waiting_reason = ""
+        db.commit()
+        db.refresh(job)
+        return job
+    return None
+
+
+def execute_single_job_sync(job_id: str) -> None:
+    orchestrator = CAIFOrchestrator()
+    with session_scope() as db:
+        job = db.query(ProductionJob).filter(ProductionJob.id == job_id).first()
+        if not job or job.cancel_requested:
+            if job and job.cancel_requested:
+                job.status = "cancelled"
+                job.current_stage = "cancelled"
+                db.commit()
+            return
+
+        def _prog(pct: int, stage: str) -> None:
+            with session_scope() as pdb:
+                pj = pdb.query(ProductionJob).filter(ProductionJob.id == job_id).first()
+                if pj:
+                    pj.progress_pct = pct
+                    pj.current_stage = stage[:120]
+
+        res = orchestrator.run_workflow(
+            db=db,
+            workspace_id=job.workspace_id,
+            job_type=job.job_type,
+            payload=job.payload or {},
+            job_id=job.id,
+            project_id=job.project_id,
+            initial_state=job.checkpoint_state or {},
+            progress_cb=_prog,
+        )
+
+        # Persist resumable checkpoint state
+        job.checkpoint_state = _json_safe(res.get("context_state", {}))
+        job.result = {
+            "engine": res.get("engine"),
+            "completed_steps": res.get("completed_steps", []),
+            "final_video_asset_id": res.get("context_state", {}).get("final_video_asset_id"),
+            "qa_passed": res.get("context_state", {}).get("qa_passed"),
+        }
+
+        if job.cancel_requested:
+            job.status = "cancelled"
+            job.current_stage = "cancelled"
+        elif res.get("ok"):
+            job.status = "completed"
+            job.progress_pct = 100
+            job.current_stage = "completed"
+            job.error_message = ""
+            job.completed_at = datetime.now(timezone.utc)
+        elif res.get("waiting_step"):
+            job.status = "waiting_for_provider"
+            job.blocked_provider = res.get("waiting_step", "")
+            job.waiting_reason = res.get("waiting_reason", "Provider not eligible/available yet.")
+            job.current_stage = f"waiting:{job.blocked_provider}"
+            job.next_run_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+            if job.project_id:
+                proj = db.query(ContentProject).filter(ContentProject.id == job.project_id).first()
+                if proj:
+                    proj.status = "waiting_for_provider"
+        else:
+            job.error_message = res.get("error", "Unknown workflow failure")[:1000]
+            if job.attempts < job.max_attempts:
+                backoff_sec = min(900, 15 * (2 ** job.attempts))
+                job.status = "pending"
+                job.current_stage = f"retry_scheduled ({job.attempts}/{job.max_attempts})"
+                job.next_run_at = datetime.now(timezone.utc) + timedelta(seconds=backoff_sec)
+            else:
+                job.status = "failed"
+                job.current_stage = f"failed:{res.get('failed_step', 'unknown')}"
+                if job.project_id:
+                    proj = db.query(ContentProject).filter(ContentProject.id == job.project_id).first()
+                    if proj:
+                        proj.status = "failed"
+        job.locked_by = None
+        job.locked_at = None
+        db.commit()
+
+
+def _json_safe(data: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in data.items():
+        if k == "lipsync_envelope":
+            continue  # Skip large per-frame array inside SQLite checkpoint JSON
+        if isinstance(v, (str, int, float, bool, type(None), list, dict)):
+            out[k] = v
+        else:
+            out[k] = str(v)
+    return out
+
+
+class BackgroundScheduler:
+    """Single-worker async loop suitable for low-RAM Windows laptops (concurrency=1)."""
+
+    def __init__(self) -> None:
+        self._stop = asyncio.Event()
+        self._task: asyncio.Task | None = None
+
+    async def start(self) -> None:
+        with session_scope() as db:
+            recovered = recover_interrupted_jobs(db)
+            if recovered:
+                logger.info("Recovered %d interrupted job(s) after restart.", recovered)
+        self._stop.clear()
+        self._task = asyncio.create_task(self._loop(), name="caif-scheduler")
+
+    async def stop(self) -> None:
+        self._stop.set()
+        if self._task:
+            try:
+                await asyncio.wait_for(self._task, timeout=5.0)
+            except asyncio.TimeoutError:
+                self._task.cancel()
+
+    async def _loop(self) -> None:
+        poll = get_settings().caif_worker_poll_seconds
+        while not self._stop.is_set():
+            job_id: str | None = None
+            try:
+                with session_scope() as db:
+                    job = _claim_next_job(db)
+                    if job:
+                        job_id = job.id
+                if job_id:
+                    await asyncio.to_thread(execute_single_job_sync, job_id)
+                else:
+                    await asyncio.wait_for(self._stop.wait(), timeout=poll)
+            except asyncio.TimeoutError:
+                continue
+            except Exception as exc:
+                logger.exception("Scheduler loop error: %s", exc)
+                await asyncio.sleep(poll)

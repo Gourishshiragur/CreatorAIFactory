@@ -1,0 +1,2004 @@
+from __future__ import annotations
+
+import shutil
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse, RedirectResponse
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.agents.base import AgentContext
+from app.agents.registry import AGENT_MAP, ALL_AGENTS
+from app.catalog import CONTENT_CATEGORIES, FORMAT_PROFILES, LANGUAGES, get_category, route_category_to_channel
+from app.config import assert_python_runtime, get_settings
+from app.database.models import (
+    AgentExecution,
+    AnalyticsRecord,
+    AuditLog,
+    Channel,
+    CharacterProfile,
+    ConnectedAccount,
+    ContentIdea,
+    ContentProject,
+    Course,
+    CourseLesson,
+    GitHubRepo,
+    MediaAsset,
+    MusicTrend,
+    ProductionJob,
+    ProviderUsage,
+    PublishingRecord,
+    QualityReport,
+    ResearchRecord,
+    Script,
+    SongComposition,
+    Storyboard,
+    User,
+    Workspace,
+)
+from app.database.session import get_db
+from app.providers.cloud_video import CloudVideoAdapter
+from app.providers.hardware import get_system_resources
+from app.providers.intelligence import ProviderIntelligenceService
+from app.providers.registry import LLMRouter, get_provider_catalog
+from app.services.animator_2d import Procedural2DAnimator
+from app.services.animator_3d import Blender3DAnimator
+from app.services.audio_engine import AudioEngine
+from app.services.channel_service import build_setup_checklist, generate_channel_branding_assets, seed_three_channels
+from app.services.github_academy import GitHubAcademyService
+from app.services.music_intelligence import MusicIntelligenceService
+from app.services.publishing_service import PublishingService, compute_publish_hash
+from app.services.scheduler import enqueue_job, execute_single_job_sync
+from app.services.song_composer import SVS_PROVIDER_MATRIX, SongComposerService, verify_vocal_is_singing
+from app.services.svs_adapter import SVSAdapter
+from app.services.trends_service import TrendDiscoveryService
+
+router = APIRouter(prefix="/api")
+
+
+def _default_workspace(db: Session) -> tuple[User, Workspace]:
+    user = db.query(User).filter(User.is_owner == True).first()
+    ws = db.query(Workspace).first()
+    if not user or not ws:
+        from app.services.bootstrap import seed_defaults
+        return seed_defaults(db)
+    return user, ws
+
+
+def _media_url(file_path: str) -> str:
+    cfg = get_settings()
+    try:
+        rel = Path(file_path).resolve().relative_to(cfg.media_dir.resolve())
+        return "/media-files/" + rel.as_posix()
+    except Exception:
+        return ""
+
+
+def _serialize_project(p: ContentProject, db: Session) -> dict[str, Any]:
+    v_asset = db.query(MediaAsset).filter(MediaAsset.id == p.final_video_asset_id).first() if p.final_video_asset_id else None
+    t_asset = db.query(MediaAsset).filter(MediaAsset.id == p.thumbnail_asset_id).first() if p.thumbnail_asset_id else None
+    latest_qa = db.query(QualityReport).filter(QualityReport.project_id == p.id).order_by(QualityReport.created_at.desc()).first()
+    return {
+        "id": p.id,
+        "title": p.title,
+        "topic": p.topic,
+        "screenplay_text": getattr(p, "screenplay_text", "") or "",
+        "category": p.category,
+        "channel_key": getattr(p, "channel_key", route_category_to_channel(p.category)),
+        "language": p.language,
+        "format_profile": p.format_profile,
+        "aspect_ratio": p.aspect_ratio,
+        "resolution": p.resolution,
+        "duration_target_sec": p.duration_target_sec,
+        "animation_mode": p.animation_mode,
+        "visual_style": p.visual_style,
+        "status": p.status,
+        "approval_required": p.approval_required,
+        "owner_approved_publish": p.owner_approved_publish,
+        "seo_metadata": p.seo_metadata,
+        "final_video_url": _media_url(v_asset.file_path) if v_asset else "",
+        "thumbnail_url": _media_url(t_asset.file_path) if t_asset else "",
+        "qa_score": latest_qa.overall_score if latest_qa else None,
+        "qa_passed": latest_qa.passed if latest_qa else None,
+        "created_at": p.created_at.isoformat() if p.created_at else "",
+        "updated_at": p.updated_at.isoformat() if p.updated_at else "",
+    }
+
+
+def _serialize_job(j: ProductionJob) -> dict[str, Any]:
+    return {
+        "id": j.id,
+        "project_id": j.project_id,
+        "job_type": j.job_type,
+        "priority": j.priority,
+        "status": j.status,
+        "progress_pct": j.progress_pct,
+        "current_stage": j.current_stage,
+        "error_message": j.error_message,
+        "waiting_reason": j.waiting_reason,
+        "blocked_provider": j.blocked_provider,
+        "attempts": j.attempts,
+        "max_attempts": j.max_attempts,
+        "cancel_requested": j.cancel_requested,
+        "animation_mode": (j.payload or {}).get("animation_mode", ""),
+        "payload": j.payload or {},
+        "result": j.result,
+        "next_run_at": j.next_run_at.isoformat() if j.next_run_at else "",
+        "started_at": j.started_at.isoformat() if j.started_at else "",
+        "completed_at": j.completed_at.isoformat() if j.completed_at else "",
+        "created_at": j.created_at.isoformat() if j.created_at else "",
+    }
+
+
+def _serialize_asset(a: MediaAsset, project_map: dict[str, ContentProject] | None = None) -> dict[str, Any]:
+    proj = (project_map or {}).get(a.project_id) if a.project_id else None
+    return {
+        "id": a.id,
+        "project_id": a.project_id,
+        "project_title": proj.title if proj else "",
+        "project_selected_engine": proj.animation_mode if proj else "",
+        "job_id": getattr(a, "job_id", None) or "",
+        "version_id": getattr(a, "version_id", "v1") or "v1",
+        "asset_role": getattr(a, "asset_role", "intermediate") or "intermediate",
+        "asset_type": a.asset_type,
+        "title": a.title,
+        "file_path": a.file_path,
+        "url": _media_url(a.file_path),
+        "mime_type": a.mime_type,
+        "size_bytes": a.size_bytes,
+        "duration_sec": a.duration_sec,
+        "width": a.width,
+        "height": a.height,
+        "provider": a.provider,
+        "model_name": a.model_name,
+        "license_type": a.license_type,
+        "attribution": a.attribution,
+        "commercial_safe": a.commercial_safe,
+        "engine_mismatch": bool(
+            a.asset_type == "video"
+            and getattr(a, "asset_role", "") == "final"
+            and proj
+            and proj.animation_mode in ("blender_bpy", "3d_blender")
+            and a.provider != "blender_bpy"
+        ),
+        "created_at": a.created_at.isoformat() if a.created_at else "",
+    }
+
+
+def _audit(db: Session, ws_id: str, action: str, entity_type: str = "", entity_id: str = "", details: dict | None = None) -> None:
+    db.add(AuditLog(workspace_id=ws_id, action=action, entity_type=entity_type, entity_id=entity_id, details=details or {}))
+    db.commit()
+
+
+# --- Request Schemas ---
+class ProjectCreateIn(BaseModel):
+    title: str = Field(..., min_length=2, max_length=240)
+    topic: str = Field(default="", max_length=8000)
+    screenplay_text: str = Field(default="")
+    category: str = "data_engineering"
+    language: str = "en"
+    format_profile: str = "youtube_long"
+    duration_mode: str = "ai_decide"  # "ai_decide" (default) or "custom_exact"
+    duration_target_sec: int | None = Field(default=None, ge=6, le=1800)
+    min_duration_sec: int | None = Field(default=None, ge=5, le=1800)
+    preferred_duration_sec: int | None = Field(default=None, ge=5, le=1800)
+    max_duration_sec: int | None = Field(default=None, ge=5, le=1800)
+    animation_mode: str = "blender_bpy"
+    visual_style: str = "default"
+    auto_produce: bool = False
+
+
+class JobCreateIn(BaseModel):
+    job_type: str
+    project_id: str | None = None
+    priority: int = Field(default=5, ge=1, le=10)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    idempotency_key: str | None = None
+
+
+class TrendDiscoverIn(BaseModel):
+    query: str = "artificial intelligence OR data engineering"
+    language: str = "en"
+    category: str | None = None
+
+
+class CharacterCreateIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    archetype: str = "mascot"
+    style_spec: dict[str, str] = Field(default_factory=dict)
+
+
+class TTSIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2000)
+    rate: int = Field(default=0, ge=-5, le=5)
+    voice_hint: str = ""
+
+
+class MusicIn(BaseModel):
+    mood: str = "uplifting"
+    duration_sec: float = Field(default=8.0, ge=2.0, le=120.0)
+
+
+class SFXIn(BaseModel):
+    kind: str = "whoosh"
+
+
+class Render2DIn(BaseModel):
+    title: str = "CAIF Live 2D Animation Proof"
+    category: str = "kids_animated_songs"
+    format_profile: str = "youtube_short"
+    duration_sec: int = Field(default=10, ge=4, le=45)
+    animation_mode: str = "2d_procedural"
+    narration_text: str = "Welcome to Creator AI Factory! This is real frame-by-frame procedural animation with synchronized audio and lip-sync."
+
+
+class Render3DIn(BaseModel):
+    prompt: str = Field(default="Full-body mascot waving in a lit studio stage with orbiting camera and shadows.", max_length=500)
+    category: str = "technology"
+    character_name: str = "Pipeline Mentor"
+    environment: str = "studio_stage"
+    aspect_ratio: str = "16:9"  # 9:16 or 16:9
+    duration_mode: str = "ai_decide"  # "ai_decide" (default) or "custom_exact"
+    duration_sec: int | None = Field(default=None, ge=5, le=1800)
+    min_duration_sec: int | None = Field(default=None, ge=5, le=1800)
+    preferred_duration_sec: int | None = Field(default=None, ge=5, le=1800)
+    max_duration_sec: int | None = Field(default=None, ge=5, le=1800)
+    platform: str = "youtube_long"  # youtube_long | youtube_short | instagram_reel
+    target_age_group: str = ""
+    actual_audio_duration_sec: float | None = Field(default=None, ge=1.0, le=3600.0)
+    song_structure: list[str] | None = None
+    external_audio_path: str = ""
+    action: str = "wave"
+
+
+class ApprovePublishIn(BaseModel):
+    privacy_status: str = "private"
+    approve: bool = True
+
+
+class WorkspacePatchIn(BaseModel):
+    name: str | None = None
+    monetized_channel: bool | None = None
+    autonomous_production_enabled: bool | None = None
+    auto_publish_enabled: bool | None = None
+    autonomous_public_publish_authorized: bool | None = None
+    default_publish_privacy: str | None = None
+    primary_channel_mode: bool | None = None
+    daily_publish_limit: int | None = Field(default=None, ge=1, le=10)
+    default_language: str | None = None
+
+
+# ==============================================================================
+# HEALTH, OVERVIEW, CATALOG, RESOURCES
+# ==============================================================================
+
+@router.get("/health")
+def health(db: Session = Depends(get_db)):
+    cfg = get_settings()
+    py = assert_python_runtime()
+    res = get_system_resources()
+    jobs_total = db.query(ProductionJob).count()
+    return {
+        "status": "ok",
+        "app": "Creator AI Factory (CAIF)",
+        "zero_budget_mode": cfg.caif_zero_budget_mode,
+        "allow_paid_providers": cfg.caif_allow_paid_providers,
+        "python": py,
+        "ffmpeg_available": bool(res.ffmpeg_path),
+        "ffprobe_available": bool(res.ffprobe_path),
+        "blender_available": bool(res.blender_path),
+        "database_ok": True,
+        "jobs_count": jobs_total,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@router.get("/overview")
+def overview(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    projects = db.query(ContentProject).order_by(ContentProject.created_at.desc()).limit(6).all()
+    jobs_by_status: dict[str, int] = {}
+    for j in db.query(ProductionJob).all():
+        jobs_by_status[j.status] = jobs_by_status.get(j.status, 0) + 1
+    qa_rows = db.query(QualityReport).all()
+    qa_pass_rate = round(sum(1 for q in qa_rows if q.passed) / len(qa_rows) * 100, 1) if qa_rows else None
+    ideas = db.query(ContentIdea).order_by(ContentIdea.opportunity_score.desc()).limit(5).all()
+    recent_execs = db.query(AgentExecution).order_by(AgentExecution.started_at.desc()).limit(8).all()
+    repos_synced = db.query(GitHubRepo).filter(GitHubRepo.sync_status == "synced").count()
+    repos_total = db.query(GitHubRepo).count()
+    assets_bytes = sum(a.size_bytes for a in db.query(MediaAsset).all())
+    cfg = get_settings()
+    return {
+        "workspace": {
+            "id": ws.id,
+            "name": ws.name,
+            "monetized_channel": ws.monetized_channel,
+            "autonomous_production_enabled": ws.autonomous_production_enabled,
+            "auto_publish_enabled": ws.auto_publish_enabled,
+            "autonomous_public_publish_authorized": ws.autonomous_public_publish_authorized,
+            "default_publish_privacy": ws.default_publish_privacy,
+            "primary_channel_mode": ws.primary_channel_mode,
+            "daily_publish_limit": ws.daily_publish_limit,
+            "default_language": ws.default_language,
+        },
+        "zero_budget_mode": cfg.caif_zero_budget_mode,
+        "kpis": {
+            "projects_total": db.query(ContentProject).count(),
+            "jobs_pending": jobs_by_status.get("pending", 0),
+            "jobs_running": jobs_by_status.get("running", 0),
+            "jobs_waiting": jobs_by_status.get("waiting_for_provider", 0) + jobs_by_status.get("waiting_for_quota", 0),
+            "jobs_completed": jobs_by_status.get("completed", 0),
+            "jobs_failed": jobs_by_status.get("failed", 0),
+            "agents_total": len(ALL_AGENTS),
+            "agent_executions": db.query(AgentExecution).count(),
+            "repos_synced": repos_synced,
+            "repos_total": repos_total,
+            "courses_total": db.query(Course).count(),
+            "qa_pass_rate": qa_pass_rate,
+            "media_storage_mb": round(assets_bytes / (1024 * 1024), 2),
+        },
+        "resources": get_system_resources().to_dict(),
+        "recent_projects": [_serialize_project(p, db) for p in projects],
+        "daily_recommendations": [
+            {
+                "id": i.id,
+                "title": i.title,
+                "category": i.category,
+                "opportunity_score": i.opportunity_score,
+                "source": i.source,
+                "status": i.status,
+            }
+            for i in ideas
+        ],
+        "recent_executions": [
+            {
+                "id": e.id,
+                "agent_name": e.agent_name,
+                "status": e.status,
+                "execution_mode": e.execution_mode,
+                "provider_used": e.provider_used,
+                "duration_ms": e.duration_ms,
+                "started_at": e.started_at.isoformat() if e.started_at else "",
+            }
+            for e in recent_execs
+        ],
+    }
+
+
+@router.get("/catalog")
+def catalog():
+    return {
+        "categories": CONTENT_CATEGORIES,
+        "languages": list(LANGUAGES.values()),
+        "format_profiles": list(FORMAT_PROFILES.values()),
+    }
+
+
+@router.get("/resources")
+def resources(db: Session = Depends(get_db)):
+    cfg = get_settings()
+    ollama_up, ollama_models, ollama_err = LLMRouter().list_ollama_models()
+    hw = get_system_resources().to_dict()
+    active_rows = db.query(ProductionJob).filter(ProductionJob.status == "running").order_by(ProductionJob.created_at.desc()).limit(10).all()
+    queued_rows = db.query(ProductionJob).filter(ProductionJob.status.in_(["pending", "retrying"])).order_by(ProductionJob.priority.asc()).limit(15).all()
+    blocked_rows = db.query(ProductionJob).filter(ProductionJob.status.in_(["waiting_for_provider", "waiting_for_quota", "failed"])).order_by(ProductionJob.created_at.desc()).limit(15).all()
+    usage_rows = db.query(ProviderUsage).order_by(ProviderUsage.updated_at.desc()).limit(25).all()
+    return {
+        "hardware": hw,
+        "ollama": {"online": ollama_up, "models": ollama_models, "error": ollama_err},
+        "providers": [p.to_dict() for p in get_provider_catalog(db)],
+        "cloud_gpu": CloudVideoAdapter().list_candidates(),
+        "recommended_concurrency": 1 if (not hw.get("has_cuda") or hw.get("total_ram_mb", 0) <= 18000) else cfg.caif_max_heavy_concurrency,
+        "jobs_summary": {
+            "active": [{"id": j.id, "type": j.job_type, "progress": j.progress_pct, "step": j.current_step} for j in active_rows],
+            "queued": [{"id": j.id, "type": j.job_type, "priority": j.priority, "status": j.status} for j in queued_rows],
+            "blocked": [{"id": j.id, "type": j.job_type, "status": j.status, "reason": j.last_error or "Awaiting free quota/provider"} for j in blocked_rows],
+        },
+        "quota_usage": [
+            {"provider_id": u.provider_id, "usage_date": u.usage_date, "request_count": u.request_count, "error_count": u.error_count, "cooldown_until": u.cooldown_until.isoformat() if u.cooldown_until else None}
+            for u in usage_rows
+        ],
+    }
+
+
+@router.get("/providers/credentials")
+def list_provider_credentials():
+    from app.providers.secrets_and_policy import list_all_credential_statuses
+    return {"credentials": list_all_credential_statuses(), "storage": "fernet_encrypted_local", "zero_budget_enforced": True}
+
+
+@router.get("/tools")
+def list_tools():
+    from app.services.tool_registry import ToolRegistryService
+    tools = ToolRegistryService().list_tools()
+    return {
+        "tools": tools,
+        "installed_count": sum(1 for t in tools if t["installed"]),
+        "operational_count": sum(1 for t in tools if t["runtime_health"] == "operational"),
+        "deferred_count": sum(1 for t in tools if t["runtime_health"] == "deferred"),
+    }
+
+
+@router.post("/tools/{tool_id}/test")
+def test_tool(tool_id: str):
+    from app.services.tool_registry import ToolRegistryService
+    return ToolRegistryService().run_tool_test(tool_id)
+
+
+@router.post("/tools/{tool_id}/toggle")
+def toggle_tool(tool_id: str, body: dict[str, Any]):
+    from app.services.tool_registry import ToolRegistryService
+    return ToolRegistryService().toggle_tool(tool_id, bool(body.get("enabled", True)))
+
+
+@router.post("/providers/credentials")
+def save_provider_credentials(body: dict[str, Any]):
+    from app.providers.secrets_and_policy import set_provider_credentials
+    pid = str(body.get("provider_id") or "").strip()
+    if not pid:
+        raise HTTPException(status_code=400, detail="provider_id is required.")
+    try:
+        status = set_provider_credentials(
+            pid,
+            values=body.get("values") if isinstance(body.get("values"), dict) else None,
+            enabled=body.get("enabled") if "enabled" in body else None,
+        )
+        return {"ok": True, "credential": status}
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/providers/credentials/{provider_id}")
+def revoke_provider_credentials(provider_id: str):
+    from app.providers.secrets_and_policy import delete_provider_credentials
+    try:
+        return {"ok": True, "credential": delete_provider_credentials(provider_id)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/providers/credentials/{provider_id}/test")
+def test_provider_credential(provider_id: str, db: Session = Depends(get_db)):
+    return LLMRouter().test_provider_connection(provider_id, db=db)
+
+
+@router.get("/providers")
+def list_providers(db: Session = Depends(get_db)):
+    return {"providers": [p.to_dict() for p in get_provider_catalog(db)], "zero_budget_enforced": True}
+
+
+@router.get("/providers/matrix")
+def provider_matrix(db: Session = Depends(get_db)):
+    return ProviderIntelligenceService().get_capability_matrix(db)
+
+
+@router.post("/providers/evaluate")
+def evaluate_providers(db: Session = Depends(get_db)):
+    return ProviderIntelligenceService().evaluate_all_providers(db)
+
+
+@router.post("/providers/select")
+def select_provider(body: dict[str, Any], db: Session = Depends(get_db)):
+    return ProviderIntelligenceService().select_best_provider(db, str(body.get("capability") or "llm"), str(body.get("language") or "en"))
+
+
+@router.get("/intelligence/global-resources")
+def global_resources_catalog():
+    return ProviderIntelligenceService().get_global_resource_catalog()
+
+
+@router.post("/intelligence/research")
+def open_research_search(body: dict[str, Any]):
+    return ProviderIntelligenceService().search_open_research(
+        str(body.get("query") or "data engineering"),
+        int(body.get("max_results") or 5),
+    )
+
+
+@router.get("/intelligence/cc0-assets")
+def polyhaven_cc0_assets(asset_type: str = Query("hdris"), limit: int = Query(8)):
+    return ProviderIntelligenceService().search_polyhaven_cc0(asset_type=asset_type, limit=limit)
+
+
+@router.get("/providers/cloud-video")
+def cloud_video_candidates():
+    return {"candidates": CloudVideoAdapter().list_candidates()}
+
+
+@router.post("/providers/cloud-video/test-endpoint")
+def cloud_video_test_endpoint(body: dict[str, Any]):
+    return CloudVideoAdapter().check_endpoint_health(str(body.get("endpoint_url") or ""))
+
+
+@router.post("/providers/cloud-video/prompt-pack")
+def cloud_video_prompt_pack(body: dict[str, Any], db: Session = Depends(get_db)):
+    cfg = get_settings()
+    project_id = str(body.get("project_id") or "").strip()
+    proj = db.query(ContentProject).filter(ContentProject.id == project_id).first() if project_id else None
+    if not proj and str(body.get("title") or "").strip() == "":
+        # Convenience: default to latest horror project if present
+        proj = db.query(ContentProject).filter(ContentProject.category == "horror").order_by(ContentProject.created_at.desc()).first()
+
+    scenes = body.get("scenes") or []
+    if not scenes and proj:
+        sb = db.query(Storyboard).filter(Storyboard.project_id == proj.id).order_by(Storyboard.created_at.desc()).first()
+        if sb and sb.scenes:
+            scenes = [
+                {
+                    "title": s.get("title") or f"Scene {idx}",
+                    "visual_description": s.get("visual_prompt") or s.get("action") or s.get("description") or s.get("narration") or s.get("title") or "",
+                    "duration_sec": s.get("duration_sec") or 5.0,
+                    "camera": s.get("camera") or s.get("camera_motion") or "slow cinematic dolly push-in",
+                    "dialogue": s.get("dialogue") or s.get("narration") or "",
+                }
+                for idx, s in enumerate(sb.scenes, start=1)
+            ]
+        elif (proj.screenplay_text or proj.topic):
+            raw_text = (proj.screenplay_text or proj.topic).strip()
+            chunks = [c.strip() for c in raw_text.split("\n\n") if c.strip()][:8] or [raw_text[:500]]
+            scenes = [
+                {
+                    "title": f"Sequence {idx}",
+                    "visual_description": chunk[:420],
+                    "duration_sec": 5.0,
+                    "camera": "slow cinematic dolly push-in",
+                    "dialogue": chunk[:260],
+                }
+                for idx, chunk in enumerate(chunks, start=1)
+            ]
+    if not scenes:
+        raise HTTPException(status_code=400, detail="No scenes found. Provide scenes[] or a project_id with storyboard/screenplay.")
+
+    title = str(body.get("title") or (proj.title if proj else "CAIF Cinematic Video"))
+    cat = str(body.get("category") or (proj.category if proj else "horror"))
+    lang = str(body.get("language") or (proj.language if proj else "hi"))
+    ar = str(body.get("aspect_ratio") or (proj.aspect_ratio if proj else "16:9"))
+    safe = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in title.lower())[:36].strip("_") or "project"
+    out_json = cfg.storage_dir / "exports" / f"{safe}_cinematic_prompt_pack.json"
+    return CloudVideoAdapter().build_scene_prompt_pack(
+        project_title=title,
+        category=cat,
+        language=lang,
+        scenes=scenes,
+        aspect_ratio=ar,
+        character_bible=str(body.get("character_bible") or ""),
+        output_json=out_json,
+    )
+
+
+@router.post("/providers/cloud-video/generate-clip")
+def cloud_video_generate_clip(body: dict[str, Any]):
+    cfg = get_settings()
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="Prompt is required.")
+    out_name = f"cloud_clip_{uuid.uuid4().hex[:8]}.mp4"
+    out_mp4 = cfg.media_dir / "video" / out_name
+    ref = Path(str(body["reference_image_path"])) if body.get("reference_image_path") else None
+    adapter = CloudVideoAdapter()
+    endpoint = str(body.get("endpoint_url") or cfg.colab_video_api_url or "").strip()
+    if endpoint:
+        res = adapter.generate_via_colab_endpoint(
+            prompt=prompt, output_mp4=out_mp4, duration_sec=float(body.get("duration_sec") or 3.0),
+            width=int(body.get("width") or 768), height=int(body.get("height") or 480),
+            fps=int(body.get("fps") or 16), seed=int(body.get("seed") or 42),
+            reference_image_path=ref, endpoint_override=endpoint,
+        )
+    else:
+        res = adapter.generate_via_hf_zerogpu(
+            prompt=prompt, output_mp4=out_mp4, duration_sec=float(body.get("duration_sec") or 3.0),
+            width=int(body.get("width") or 768), height=int(body.get("height") or 480),
+            seed=int(body.get("seed") or 42), reference_image_path=ref,
+        )
+    if res.get("ok"):
+        res["video_url"] = f"/media/video/{out_name}"
+    return res
+
+
+@router.post("/projects/upload-reference")
+async def upload_reference_image(request: Request):
+    """Persist uploaded character/style reference image locally for I2V continuity (no fake browser URLs)."""
+    cfg = get_settings()
+    form = await request.form()
+    upload = form.get("file")
+    if upload is None or not hasattr(upload, "read"):
+        raise HTTPException(status_code=400, detail="Multipart 'file' field required.")
+    ext = Path(str(getattr(upload, "filename", "ref.png"))).suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+        raise HTTPException(status_code=400, detail="Only .png, .jpg, .jpeg, .webp reference images allowed.")
+    data = await upload.read()
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Reference image must be <= 10 MB.")
+    refs_dir = cfg.storage_dir / "projects" / "refs"
+    refs_dir.mkdir(parents=True, exist_ok=True)
+    fname = f"ref_{uuid.uuid4().hex[:10]}{ext}"
+    dest = refs_dir / fname
+    dest.write_bytes(data)
+    return {"ok": True, "filename": fname, "server_path": str(dest.resolve()), "size_bytes": len(data)}
+
+
+@router.post("/providers/cloud-video/assemble")
+def cloud_video_assemble(body: dict[str, Any]):
+    cfg = get_settings()
+    clip_paths = [Path(str(p)) for p in (body.get("clip_paths") or [])]
+    if not clip_paths:
+        raise HTTPException(status_code=400, detail="clip_paths[] is required.")
+    audio_wav = Path(str(body["master_audio_wav"])) if body.get("master_audio_wav") else None
+    out_name = f"cinematic_cloud_{uuid.uuid4().hex[:8]}.mp4"
+    out_mp4 = cfg.media_dir / "video" / out_name
+    res = CloudVideoAdapter().assemble_cinematic_film(
+        clips=clip_paths,
+        output_mp4=out_mp4,
+        master_audio_wav=audio_wav,
+        width=int(body.get("width") or 1280),
+        height=int(body.get("height") or 720),
+        fps=int(body.get("fps") or 24),
+    )
+    if res.get("ok"):
+        res["video_url"] = f"/media/video/{out_name}"
+    return res
+
+
+@router.get("/songs/svs-status")
+def svs_local_status():
+    return SVSAdapter().detect_local_svs()
+
+
+@router.post("/publishing/{record_id}/upload-instagram")
+def trigger_instagram_upload(record_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    rec = db.query(PublishingRecord).filter(PublishingRecord.id == record_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Record not found")
+    acct = db.query(ConnectedAccount).filter(ConnectedAccount.workspace_id == ws.id, ConnectedAccount.platform == "instagram").first()
+    return PublishingService().publish_instagram_reel(
+        db=db,
+        record=rec,
+        ig_user_id=str(body.get("ig_user_id") or ""),
+        public_video_url=str(body.get("public_video_url") or ""),
+        account=acct,
+    )
+
+
+@router.post("/providers/cleanup-tmp")
+def cleanup_provider_tmp():
+    return ProviderIntelligenceService().cleanup_temp_files()
+
+
+@router.get("/providers/usage")
+def provider_usage(db: Session = Depends(get_db)):
+    rows = db.query(ProviderUsage).order_by(ProviderUsage.updated_at.desc()).limit(50).all()
+    return {
+        "usage": [
+            {
+                "provider_id": r.provider_id,
+                "capability": r.capability,
+                "usage_date": r.usage_date,
+                "request_count": r.request_count,
+                "unit_count": r.unit_count,
+                "error_count": r.error_count,
+                "last_status_code": r.last_status_code,
+                "last_error": r.last_error,
+                "cooldown_until": r.cooldown_until.isoformat() if r.cooldown_until else "",
+                "remaining_header": r.remaining_header,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.patch("/workspace")
+def update_workspace(body: WorkspacePatchIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    if body.name is not None:
+        ws.name = body.name[:120]
+    if body.monetized_channel is not None:
+        ws.monetized_channel = body.monetized_channel
+    if body.autonomous_production_enabled is not None:
+        ws.autonomous_production_enabled = body.autonomous_production_enabled
+    if body.auto_publish_enabled is not None:
+        ws.auto_publish_enabled = body.auto_publish_enabled
+    if body.autonomous_public_publish_authorized is not None:
+        ws.autonomous_public_publish_authorized = body.autonomous_public_publish_authorized
+    if body.default_publish_privacy in ("private", "unlisted", "public"):
+        ws.default_publish_privacy = body.default_publish_privacy
+    if body.primary_channel_mode is not None:
+        ws.primary_channel_mode = body.primary_channel_mode
+    if body.daily_publish_limit is not None:
+        ws.daily_publish_limit = body.daily_publish_limit
+    if body.default_language in LANGUAGES:
+        ws.default_language = body.default_language
+    db.commit()
+    _audit(db, ws.id, "workspace_updated", "workspace", ws.id, body.model_dump(exclude_none=True))
+    return {"ok": True, "workspace_id": ws.id}
+
+
+# ==============================================================================
+# AGENTS (All 30)
+# ==============================================================================
+
+@router.get("/agents")
+def list_agents(db: Session = Depends(get_db)):
+    out = []
+    for ag in ALL_AGENTS:
+        last = db.query(AgentExecution).filter(AgentExecution.agent_key == ag.spec.key).order_by(AgentExecution.started_at.desc()).first()
+        count = db.query(AgentExecution).filter(AgentExecution.agent_key == ag.spec.key).count()
+        d = ag.spec.to_dict()
+        d["executions_count"] = count
+        d["last_status"] = last.status if last else "idle"
+        d["last_mode"] = last.execution_mode if last else ""
+        d["last_provider"] = last.provider_used if last else ""
+        d["last_duration_ms"] = last.duration_ms if last else 0
+        d["last_run_at"] = last.started_at.isoformat() if last and last.started_at else ""
+        d["last_error"] = last.error_message if last else ""
+        out.append(d)
+    return {"agents": out, "total": len(out)}
+
+
+@router.get("/agents/executions")
+def list_agent_executions(limit: int = Query(default=40, ge=1, le=200), db: Session = Depends(get_db)):
+    rows = db.query(AgentExecution).order_by(AgentExecution.started_at.desc()).limit(limit).all()
+    return {
+        "executions": [
+            {
+                "id": e.id,
+                "job_id": e.job_id,
+                "project_id": e.project_id,
+                "agent_number": e.agent_number,
+                "agent_key": e.agent_key,
+                "agent_name": e.agent_name,
+                "status": e.status,
+                "execution_mode": e.execution_mode,
+                "provider_used": e.provider_used,
+                "output_summary": e.output_summary,
+                "tool_calls": e.tool_calls,
+                "error_message": e.error_message,
+                "duration_ms": e.duration_ms,
+                "started_at": e.started_at.isoformat() if e.started_at else "",
+            }
+            for e in rows
+        ]
+    }
+
+
+@router.post("/agents/{agent_key}/run")
+def run_single_agent(agent_key: str, payload: dict[str, Any] = {}, db: Session = Depends(get_db)):
+    agent = AGENT_MAP.get(agent_key)
+    if not agent:
+        raise HTTPException(status_code=404, detail=f"Unknown agent: {agent_key}")
+    _, ws = _default_workspace(db)
+    ctx = AgentContext(db=db, workspace_id=ws.id, project_id=payload.get("project_id"))
+    res = agent.run(payload, ctx)
+    return {"ok": res.ok, "waiting": res.waiting, "agent_key": agent_key, "mode": res.execution_mode, "provider": res.provider_used, "output": res.output, "error": res.error}
+
+
+# ==============================================================================
+# TRENDS & CONTENT DISCOVERY
+# ==============================================================================
+
+@router.get("/trends")
+def list_trends(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    ideas = db.query(ContentIdea).filter(ContentIdea.workspace_id == ws.id).order_by(ContentIdea.opportunity_score.desc()).limit(60).all()
+    return {
+        "ideas": [
+            {
+                "id": i.id,
+                "title": i.title,
+                "category": i.category,
+                "language": i.language,
+                "source": i.source,
+                "source_url": i.source_url,
+                "rationale": i.rationale,
+                "opportunity_score": i.opportunity_score,
+                "score_breakdown": i.score_breakdown,
+                "is_real_data": i.is_real_data,
+                "status": i.status,
+                "created_at": i.created_at.isoformat() if i.created_at else "",
+            }
+            for i in ideas
+        ]
+    }
+
+
+@router.post("/trends/discover")
+def discover_trends(body: TrendDiscoverIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    return TrendDiscoveryService().discover_and_store(db, ws.id, query=body.query, language=body.language, category_override=body.category)
+
+
+@router.post("/trends/{idea_id}/promote")
+def promote_idea(idea_id: str, db: Session = Depends(get_db)):
+    user, ws = _default_workspace(db)
+    idea = db.query(ContentIdea).filter(ContentIdea.id == idea_id).first()
+    if not idea:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    cat = get_category(idea.category)
+    fmt = FORMAT_PROFILES["youtube_short"]
+    proj = ContentProject(
+        user_id=user.id,
+        workspace_id=ws.id,
+        idea_id=idea.id,
+        title=idea.title,
+        topic=idea.title,
+        category=idea.category,
+        language=idea.language,
+        format_profile=fmt["id"],
+        aspect_ratio=fmt["aspect_ratio"],
+        resolution=fmt["resolution"],
+        duration_target_sec=20,
+        animation_mode=cat["default_animation"],
+        visual_style=cat["default_style"],
+        status="draft",
+    )
+    idea.status = "promoted"
+    db.add(proj)
+    db.commit()
+    db.refresh(proj)
+    return {"ok": True, "project": _serialize_project(proj, db)}
+
+
+# ==============================================================================
+# PROJECTS & PRODUCTION
+# ==============================================================================
+
+@router.get("/projects")
+def list_projects(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    rows = db.query(ContentProject).filter(ContentProject.workspace_id == ws.id).order_by(ContentProject.created_at.desc()).all()
+    return {"projects": [_serialize_project(p, db) for p in rows]}
+
+
+@router.post("/projects")
+def create_project(body: ProjectCreateIn, db: Session = Depends(get_db)):
+    user, ws = _default_workspace(db)
+    cat = get_category(body.category)
+    ch_key = route_category_to_channel(cat["id"])
+    fmt = FORMAT_PROFILES.get(body.format_profile, FORMAT_PROFILES["youtube_short"])
+    # Resolve animation engine: default to Blender 3D (blender_bpy) unless user explicitly picks another engine
+    resolved_mode = (body.animation_mode or cat.get("default_animation") or "blender_bpy").strip()
+    if resolved_mode == "3d_blender":
+        resolved_mode = "blender_bpy"
+    # Resolve duration through Lead Orchestrator when AI Decide is active without an explicit override
+    resolved_dur = body.duration_target_sec
+    eff_mode = body.duration_mode
+    if resolved_dur is None:
+        orch_ctx = AgentContext(db=db, workspace_id=ws.id)
+        dp = AGENT_MAP["lead_orchestrator"].plan_duration(
+            {
+                "topic": body.topic or body.title,
+                "category": cat["id"],
+                "format_profile": fmt["id"],
+                "duration_mode": eff_mode,
+                "min_duration_sec": body.min_duration_sec,
+                "preferred_duration_sec": body.preferred_duration_sec,
+                "max_duration_sec": body.max_duration_sec,
+                "animation_mode": resolved_mode,
+            },
+            orch_ctx,
+        )
+        if dp.get("conflict"):
+            raise HTTPException(status_code=400, detail=dp.get("error", "Impossible duration constraints."))
+        resolved_dur = int(dp["recommended_duration_sec"])
+    proj = ContentProject(
+        user_id=user.id,
+        workspace_id=ws.id,
+        title=body.title,
+        topic=body.topic or body.title,
+        screenplay_text=body.screenplay_text or "",
+        category=cat["id"],
+        channel_key=ch_key,
+        language=body.language if body.language in LANGUAGES else "en",
+        format_profile=fmt["id"],
+        aspect_ratio=fmt["aspect_ratio"],
+        resolution=fmt["resolution"],
+        duration_target_sec=int(resolved_dur),
+        animation_mode=resolved_mode,
+        visual_style=body.visual_style if body.visual_style != "default" else cat["default_style"],
+        status="draft",
+    )
+    db.add(proj)
+    db.commit()
+    db.refresh(proj)
+    job = None
+    if body.auto_produce:
+        job = enqueue_job(
+            db,
+            ws.id,
+            job_type="full_production",
+            project_id=proj.id,
+            priority=3,
+            payload={
+                "title": proj.title,
+                "topic": proj.topic,
+                "screenplay_text": proj.screenplay_text,
+                "category": proj.category,
+                "language": proj.language,
+                "format_profile": proj.format_profile,
+                "duration_mode": eff_mode,
+                "duration_target_sec": body.duration_target_sec,
+                "min_duration_sec": body.min_duration_sec,
+                "preferred_duration_sec": body.preferred_duration_sec,
+                "max_duration_sec": body.max_duration_sec,
+                "animation_mode": proj.animation_mode,
+            },
+        )
+        proj.status = "queued"
+        db.commit()
+    _audit(db, ws.id, "project_created", "project", proj.id, {"title": proj.title, "category": proj.category})
+    return {"project": _serialize_project(proj, db), "job": _serialize_job(job) if job else None}
+
+
+@router.get("/projects/{project_id}")
+def get_project_detail(project_id: str, db: Session = Depends(get_db)):
+    p = db.query(ContentProject).filter(ContentProject.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="Project not found")
+    scripts = db.query(Script).filter(Script.project_id == p.id).order_by(Script.created_at.desc()).all()
+    storyboards = db.query(Storyboard).filter(Storyboard.project_id == p.id).order_by(Storyboard.created_at.desc()).all()
+    research = db.query(ResearchRecord).filter(ResearchRecord.project_id == p.id).order_by(ResearchRecord.created_at.desc()).all()
+    assets = db.query(MediaAsset).filter(MediaAsset.project_id == p.id).order_by(MediaAsset.created_at.desc()).all()
+    qa = db.query(QualityReport).filter(QualityReport.project_id == p.id).order_by(QualityReport.created_at.desc()).all()
+    return {
+        "project": _serialize_project(p, db),
+        "scripts": [{"id": s.id, "hook": s.hook, "body_text": s.body_text, "cta": s.cta, "segments": s.segments, "script_type": s.script_type} for s in scripts],
+        "storyboards": [{"id": sb.id, "total_duration_sec": sb.total_duration_sec, "scenes": sb.scenes} for sb in storyboards],
+        "research": [{"id": r.id, "summary": r.summary, "claims": r.claims, "sources": r.sources, "fact_check_status": r.fact_check_status, "notes": r.fact_check_notes} for r in research],
+        "assets": [_serialize_asset(a) for a in assets],
+        "quality_reports": [{"id": q.id, "overall_score": q.overall_score, "passed": q.passed, "defects": q.defects, "copyright_passed": q.copyright_passed, "safety_passed": q.safety_passed, "revision_stage": q.revision_stage, "checks": q.checks} for q in qa],
+    }
+
+
+@router.post("/projects/{project_id}/produce")
+def trigger_project_production(project_id: str, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    p = db.query(ContentProject).filter(ContentProject.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="Project not found")
+    job = enqueue_job(
+        db,
+        ws.id,
+        job_type="full_production",
+        project_id=p.id,
+        priority=2,
+        payload={
+            "title": p.title,
+            "topic": p.topic,
+            "screenplay_text": getattr(p, "screenplay_text", "") or "",
+            "category": p.category,
+            "language": p.language,
+            "format_profile": p.format_profile,
+            "duration_target_sec": p.duration_target_sec,
+            "animation_mode": p.animation_mode,
+        },
+    )
+    p.status = "queued"
+    db.commit()
+    return {"ok": True, "job": _serialize_job(job)}
+
+
+# ==============================================================================
+# CHARACTERS, ANIMATION STUDIO & AUDIO STUDIO
+# ==============================================================================
+
+@router.get("/characters")
+def list_characters(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    rows = db.query(CharacterProfile).filter(CharacterProfile.workspace_id == ws.id).all()
+    return {
+        "characters": [
+            {"id": c.id, "name": c.name, "archetype": c.archetype, "style_spec": c.style_spec, "voice_profile": c.voice_profile, "consistency_hash": c.consistency_hash}
+            for c in rows
+        ]
+    }
+
+
+@router.post("/characters")
+def create_character(body: CharacterCreateIn, db: Session = Depends(get_db)):
+    import hashlib, json
+    _, ws = _default_workspace(db)
+    chash = hashlib.sha256(json.dumps(body.style_spec, sort_keys=True).encode()).hexdigest()[:16]
+    c = CharacterProfile(workspace_id=ws.id, name=body.name, archetype=body.archetype, style_spec=body.style_spec, consistency_hash=chash)
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    return {"ok": True, "id": c.id, "consistency_hash": chash}
+
+
+@router.post("/animation/render-2d")
+def render_2d_poc(body: Render2DIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    cfg = get_settings()
+    cat = get_category(body.category)
+    fmt = FORMAT_PROFILES.get(body.format_profile, FORMAT_PROFILES["youtube_short"])
+    w, h = map(int, fmt["resolution"].split("x"))
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    narr_wav = cfg.media_dir / "audio" / f"poc_narr_{ts}.wav"
+    mus_wav = cfg.media_dir / "audio" / f"poc_music_{ts}.wav"
+    mix_wav = cfg.media_dir / "audio" / f"poc_mix_{ts}.wav"
+    out_mp4 = cfg.media_dir / "video" / f"poc_2d_{ts}.mp4"
+    ae = AudioEngine()
+    tts = ae.synthesize_tts_sapi5(body.narration_text, narr_wav)
+    env = ae.extract_lipsync_envelope(narr_wav, fps=24) if tts.get("ok") else []
+    dur = max(float(body.duration_sec), float(tts.get("duration_sec", 0)) + 0.5)
+    mood = "kids" if cat.get("made_for_kids") else ("tech" if cat["id"] == "data_engineering" else "uplifting")
+    ae.generate_procedural_music(mus_wav, duration_sec=dur, mood=mood)
+    mix = ae.mix_audio_tracks(mix_wav, narr_wav if tts.get("ok") else None, mus_wav, target_duration=dur)
+    scenes = [
+        {"index": 1, "heading": body.title, "caption": body.narration_text[:70], "duration_sec": dur / 2, "action": "wave", "mood": "happy"},
+        {"index": 2, "heading": "Real Articulated Motion", "caption": "Lip-sync + parallax + moving character rig", "duration_sec": dur / 2, "action": "dance" if cat.get("made_for_kids") else "explain", "mood": "confident"},
+    ]
+    res = Procedural2DAnimator().render_animated_video(
+        output_mp4=out_mp4,
+        scenes=scenes,
+        character={"name": cat["default_character"], "style_spec": {"skin": "#F5CBA7", "outfit": cat["palette"][1], "pants": "#1E293B", "hair": "#1F2937"}},
+        category_id=cat["id"],
+        width=w,
+        height=h,
+        fps=24,
+        lipsync_envelope=env,
+        audio_path=mix_wav if mix.get("ok") else None,
+        title=body.title,
+        animation_mode=body.animation_mode,
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=500, detail=res.get("error", "2D render failed"))
+    asset = MediaAsset(
+        workspace_id=ws.id, asset_type="video", asset_role="preview", version_id="preview", title=f"2D PoC — {body.title}",
+        file_path=str(out_mp4), mime_type="video/mp4", size_bytes=res["size_bytes"],
+        duration_sec=res["duration_sec"], width=w, height=h, provider="caif_2d_animator",
+        license_type="original_local_generated", commercial_safe=True,
+    )
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return {"ok": True, "asset": _serialize_asset(asset), "tts_ok": bool(tts.get("ok")), "frames": res["total_frames"]}
+
+
+def _plan_via_orchestrator(body: Render3DIn, db: Session, actual_audio_sec: float | None = None) -> dict[str, Any]:
+    _, ws = _default_workspace(db)
+    mode = body.duration_mode
+    custom_d = body.duration_sec
+    if mode == "ai_decide" and custom_d is not None and body.min_duration_sec is None and body.preferred_duration_sec is None and body.max_duration_sec is None:
+        mode = "custom_exact"
+    ctx = AgentContext(db=db, workspace_id=ws.id)
+    if actual_audio_sec is not None:
+        ctx.state["song_audio_duration_sec"] = actual_audio_sec
+    if body.song_structure:
+        ctx.state["song_structure"] = body.song_structure
+    dp = AGENT_MAP["lead_orchestrator"].plan_duration(
+        {
+            "topic": body.prompt,
+            "prompt": body.prompt,
+            "category": body.category,
+            "platform": body.platform,
+            "format_profile": body.platform,
+            "duration_mode": mode,
+            "custom_duration_sec": custom_d if mode == "custom_exact" else None,
+            "min_duration_sec": body.min_duration_sec,
+            "preferred_duration_sec": body.preferred_duration_sec,
+            "max_duration_sec": body.max_duration_sec,
+            "target_age_group": body.target_age_group,
+            "actual_audio_duration_sec": actual_audio_sec if actual_audio_sec is not None else body.actual_audio_duration_sec,
+            "animation_mode": "blender_bpy",
+        },
+        ctx,
+    )
+    if dp.get("conflict"):
+        raise HTTPException(status_code=400, detail=dp.get("error", "Impossible duration constraints."))
+    # Preserve user-selected character and environment across planned scenes
+    for sc in dp.get("scene_plan", []):
+        sc["character_name"] = body.character_name
+        sc["environment"] = body.environment
+    return dp
+
+
+@router.post("/animation/plan-duration")
+def plan_3d_duration(body: Render3DIn, db: Session = Depends(get_db)):
+    return _plan_via_orchestrator(body, db)
+
+
+@router.post("/animation/storyboard-3d")
+def preview_3d_storyboard(body: Render3DIn, db: Session = Depends(get_db)):
+    dp = _plan_via_orchestrator(body, db)
+    return {
+        "scenes": dp["scene_plan"],
+        "total_duration_sec": dp["recommended_duration_sec"],
+        "scene_count": dp["planned_scenes_count"],
+        "duration_plan": dp,
+    }
+
+
+@router.post("/animation/jobs-3d")
+def start_3d_production_job(body: Render3DIn, db: Session = Depends(get_db)):
+    import threading, uuid
+    from app.services.blender_pipeline import BlenderMultiSceneJobRunner
+    from app.services.ffmpeg_service import FFmpegService
+    from app.services.song_composer import verify_vocal_is_singing
+    cfg = get_settings()
+    cat = get_category(body.category)
+    ext_audio_path = (body.external_audio_path or "").strip()
+    verified_audio_sec: float | None = body.actual_audio_duration_sec
+
+    # Strict song rule: derive video duration from a complete, verified sung audio track — NEVER render a fake instrumental song video!
+    if cat.get("requires_singing"):
+        if not ext_audio_path:
+            raise HTTPException(
+                status_code=409,
+                detail="BLOCKED: Genuine singing vocal track required before rendering a song music video. Spoken TTS or instrumental-only backing tracks are blocked from substituting for singing under CAIF's singing gate.",
+            )
+        ext_p = Path(ext_audio_path)
+        if not ext_p.is_file():
+            raise HTTPException(status_code=400, detail=f"Provided song audio file does not exist: {ext_audio_path}")
+        sing_check = verify_vocal_is_singing(ext_p)
+        if not sing_check.get("is_singing"):
+            raise HTTPException(status_code=409, detail=f"BLOCKED: Audio failed singing verification ({sing_check.get('reason', 'speech/noise detected')}).")
+        a_probe = FFmpegService().probe(ext_p)
+        if not a_probe.get("ok") or not a_probe.get("has_audio"):
+            raise HTTPException(status_code=400, detail=f"Invalid song audio track: {a_probe.get('error', 'no audio stream')}")
+        verified_audio_sec = float(a_probe.get("audio_duration_sec") or a_probe.get("duration_sec") or 0.0)
+
+    dp = _plan_via_orchestrator(body, db, actual_audio_sec=verified_audio_sec)
+    resolved_dur = int(dp["recommended_duration_sec"])
+    job_id = str(uuid.uuid4())
+    job_dir = cfg.storage_dir / "jobs" / f"b3d_{job_id}"
+    w, h = (640, 360) if body.aspect_ratio == "16:9" else (360, 640)
+    runner = BlenderMultiSceneJobRunner()
+    manifest = runner.create_manifest(
+        job_dir=job_dir,
+        job_id=job_id,
+        prompt=body.prompt,
+        category=body.category,
+        character_name=body.character_name,
+        environment=body.environment,
+        aspect_ratio=body.aspect_ratio,
+        duration_sec=resolved_dur,
+        width=w,
+        height=h,
+        fps=24,
+        frame_step=2,  # Laptop-aware 12 unique Blender frames/sec encoded cleanly to 24fps MP4
+        duration_plan=dp,
+        external_audio_path=ext_audio_path,
+    )
+    threading.Thread(target=runner.run_job, args=(job_dir,), daemon=True).start()
+    return {"ok": True, "job_id": job_id, "manifest": manifest, "duration_plan": dp}
+
+
+@router.get("/animation/jobs-3d/{job_id}")
+def get_3d_production_job(job_id: str):
+    from app.services.blender_pipeline import BlenderMultiSceneJobRunner
+    job_dir = get_settings().storage_dir / "jobs" / f"b3d_{job_id}"
+    if not (job_dir / "manifest.json").exists():
+        raise HTTPException(status_code=404, detail="3D production job not found")
+    m = BlenderMultiSceneJobRunner().load_manifest(job_dir)
+    m["video_url"] = _media_url(m.get("output_mp4", "")) if m.get("status") == "completed" else ""
+    return m
+
+
+@router.post("/animation/jobs-3d/{job_id}/cancel")
+def cancel_3d_production_job(job_id: str):
+    from app.services.blender_pipeline import BlenderMultiSceneJobRunner
+    job_dir = get_settings().storage_dir / "jobs" / f"b3d_{job_id}"
+    if not (job_dir / "manifest.json").exists():
+        raise HTTPException(status_code=404, detail="3D production job not found")
+    runner = BlenderMultiSceneJobRunner()
+    m = runner.load_manifest(job_dir)
+    m["cancel_requested"] = True
+    runner.save_manifest(job_dir, m)
+    return {"ok": True, "job_id": job_id, "cancel_requested": True}
+
+
+@router.post("/animation/jobs-3d/{job_id}/resume")
+def resume_3d_production_job(job_id: str):
+    import threading
+    from app.services.blender_pipeline import BlenderMultiSceneJobRunner
+    job_dir = get_settings().storage_dir / "jobs" / f"b3d_{job_id}"
+    if not (job_dir / "manifest.json").exists():
+        raise HTTPException(status_code=404, detail="3D production job not found")
+    runner = BlenderMultiSceneJobRunner()
+    m = runner.load_manifest(job_dir)
+    m["cancel_requested"] = False
+    m["status"] = "pending"
+    runner.save_manifest(job_dir, m)
+    threading.Thread(target=runner.run_job, args=(job_dir,), daemon=True).start()
+    return {"ok": True, "job_id": job_id, "resumed_from_scenes_done": len(m.get("completed_scenes", []))}
+
+
+@router.get("/animation/status")
+def animation_studio_status(refresh: bool = Query(default=False)):
+    from app.services.animator_3d import CHARACTER_PRESETS, ENVIRONMENTS
+    cfg = get_settings()
+    tools = cfg.probe_media_tools(force_refresh=refresh)
+    blender = tools["blender"]
+    ffmpeg = tools["ffmpeg"]
+    ffprobe = tools["ffprobe"]
+    return {
+        "blender_installed": blender["verified"],
+        "blender_verified": blender["verified"],
+        "blender_path": blender["path"],
+        "blender_version": blender["version"],
+        "blender_error": blender["error"],
+        "ffmpeg_installed": ffmpeg["verified"],
+        "ffmpeg_verified": ffmpeg["verified"],
+        "ffmpeg_path": ffmpeg["path"],
+        "ffmpeg_version": ffmpeg["version"],
+        "ffmpeg_error": ffmpeg["error"],
+        "ffprobe_installed": ffprobe["verified"],
+        "ffprobe_verified": ffprobe["verified"],
+        "ffprobe_path": ffprobe["path"],
+        "ffprobe_version": ffprobe["version"],
+        "ffprobe_error": ffprobe["error"],
+        "tools": tools,
+        "characters": list(CHARACTER_PRESETS.keys()),
+        "environments": [{"id": k, "label": v["label"]} for k, v in ENVIRONMENTS.items()],
+        "actions": ["wave", "walk", "dance", "explain"],
+    }
+
+
+@router.post("/animation/render-3d")
+def render_3d_poc(body: Render3DIn, db: Session = Depends(get_db)):
+    from app.services.ffmpeg_service import FFmpegService
+    _, ws = _default_workspace(db)
+    cfg = get_settings()
+    w, h = (1280, 720) if body.aspect_ratio == "16:9" else (720, 1280)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    script_path = (cfg.storage_dir / "projects" / f"blender_3d_{ts}.py").resolve()
+    music_wav = (cfg.media_dir / "audio" / f"poc_3d_music_{ts}.wav").resolve()
+    out_mp4 = (cfg.media_dir / "video" / f"poc_3d_{ts}.mp4").resolve()
+    mood = "horror" if body.environment == "night_horror" else ("kids" if body.environment == "kids_park" else "tech")
+    quick_dur = int(body.duration_sec or 5)
+    AudioEngine().generate_procedural_music(music_wav, duration_sec=float(quick_dur), mood=mood)
+    res = Blender3DAnimator().render(
+        script_path=script_path,
+        output_mp4=out_mp4,
+        category_id=body.category,
+        duration_sec=quick_dur,
+        fps=24,
+        width=w,
+        height=h,
+        action=body.action,
+        audio_path=music_wav if music_wav.is_file() else None,
+        title=body.prompt[:42] or "CAIF Blender 3D Scene",
+        character_name=body.character_name,
+        environment=body.environment,
+        prompt=body.prompt,
+    )
+    ffprobe = FFmpegService().probe(out_mp4) if out_mp4.is_file() else {"ok": False}
+    asset = MediaAsset(
+        workspace_id=ws.id,
+        asset_type="video" if res.get("ok") else "blender_script",
+        asset_role="preview" if res.get("ok") else "failed",
+        version_id="preview",
+        title=f"3D Render ({res.get('backend', '3d')}) — {body.character_name}" if res.get("ok") else f"Blender 3D Scene Script ({ts})",
+        file_path=str(out_mp4 if res.get("ok") else script_path),
+        mime_type="video/mp4" if res.get("ok") else "text/x-python",
+        size_bytes=Path(out_mp4 if res.get("ok") else script_path).stat().st_size if Path(out_mp4 if res.get("ok") else script_path).exists() else 0,
+        duration_sec=ffprobe.get("duration_sec", res.get("duration_sec", 0.0)),
+        width=ffprobe.get("width", res.get("width", w)),
+        height=ffprobe.get("height", res.get("height", h)),
+        provider=res.get("backend", "blender_bpy"),
+        license_type="original_local_generated",
+        commercial_safe=True,
+    )
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return {**res, "ffprobe": ffprobe, "aspect_ratio": body.aspect_ratio, "character_name": body.character_name, "environment": body.environment, "asset": _serialize_asset(asset)}
+
+
+@router.get("/audio/voices")
+def list_voices():
+    return {"sapi5_voices": AudioEngine().list_sapi5_voices(), "kokoro_onnx_installed": False}
+
+
+@router.post("/audio/tts")
+def generate_tts(body: TTSIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    out_wav = get_settings().media_dir / "audio" / f"tts_{ts}.wav"
+    res = AudioEngine().synthesize_tts_sapi5(body.text, out_wav, rate=body.rate, voice_hint=body.voice_hint)
+    if not res.get("ok"):
+        raise HTTPException(status_code=500, detail=res.get("error", "TTS failed"))
+    asset = MediaAsset(
+        workspace_id=ws.id, asset_type="audio", title=f"TTS: {body.text[:40]}",
+        file_path=str(out_wav), mime_type="audio/wav", size_bytes=out_wav.stat().st_size,
+        duration_sec=res["duration_sec"], provider="windows_sapi5", license_type="windows_system_tts", commercial_safe=True,
+    )
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return {"ok": True, "asset": _serialize_asset(asset)}
+
+
+@router.post("/audio/music")
+def generate_music(body: MusicIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    out_wav = get_settings().media_dir / "audio" / f"music_{body.mood}_{ts}.wav"
+    res = AudioEngine().generate_procedural_music(out_wav, duration_sec=body.duration_sec, mood=body.mood)
+    asset = MediaAsset(
+        workspace_id=ws.id, asset_type="music", title=f"Procedural Music ({body.mood})",
+        file_path=str(out_wav), mime_type="audio/wav", size_bytes=out_wav.stat().st_size,
+        duration_sec=res["duration_sec"], provider="caif_procedural_audio", license_type="original_local_generated", commercial_safe=True,
+    )
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return {"ok": True, "asset": _serialize_asset(asset)}
+
+
+@router.post("/audio/sfx")
+def generate_sfx(body: SFXIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    out_wav = get_settings().media_dir / "audio" / f"sfx_{body.kind}_{ts}.wav"
+    res = AudioEngine().generate_procedural_sfx(out_wav, kind=body.kind)
+    asset = MediaAsset(
+        workspace_id=ws.id, asset_type="sfx", title=f"SFX ({body.kind})",
+        file_path=str(out_wav), mime_type="audio/wav", size_bytes=out_wav.stat().st_size,
+        duration_sec=res["duration_sec"], provider="caif_procedural_audio", license_type="original_local_generated", commercial_safe=True,
+    )
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return {"ok": True, "asset": _serialize_asset(asset)}
+
+
+# ==============================================================================
+# JOB SCHEDULER
+# ==============================================================================
+
+@router.get("/jobs")
+def list_jobs(db: Session = Depends(get_db)):
+    rows = db.query(ProductionJob).order_by(ProductionJob.created_at.desc()).limit(100).all()
+    return {"jobs": [_serialize_job(j) for j in rows]}
+
+
+@router.post("/jobs")
+def create_job(body: JobCreateIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    job = enqueue_job(db, ws.id, body.job_type, body.payload, project_id=body.project_id, priority=body.priority, idempotency_key=body.idempotency_key)
+    return {"job": _serialize_job(job)}
+
+
+@router.post("/jobs/{job_id}/retry")
+def retry_job(job_id: str, db: Session = Depends(get_db)):
+    job = db.query(ProductionJob).filter(ProductionJob.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job.status = "pending"
+    job.cancel_requested = False
+    job.error_message = ""
+    job.waiting_reason = ""
+    job.next_run_at = datetime.now(timezone.utc)
+    job.current_stage = "retry_queued"
+    db.commit()
+    return {"ok": True, "job": _serialize_job(job)}
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_job(job_id: str, db: Session = Depends(get_db)):
+    job = db.query(ProductionJob).filter(ProductionJob.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job.cancel_requested = True
+    if job.status in ("pending", "waiting_for_quota", "waiting_for_provider"):
+        job.status = "cancelled"
+        job.current_stage = "cancelled"
+    db.commit()
+    return {"ok": True, "job": _serialize_job(job)}
+
+
+@router.post("/jobs/{job_id}/run-now")
+def run_job_now(job_id: str, db: Session = Depends(get_db)):
+    job = db.query(ProductionJob).filter(ProductionJob.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    execute_single_job_sync(job.id)
+    db.refresh(job)
+    return {"ok": True, "job": _serialize_job(job)}
+
+
+# ==============================================================================
+# DATA ENGINEERING ACADEMY (Real GitHub Repos)
+# ==============================================================================
+
+@router.get("/academy/repos")
+def list_academy_repos(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    rows = db.query(GitHubRepo).filter(GitHubRepo.workspace_id == ws.id).all()
+    return {
+        "repos": [
+            {
+                "id": r.id,
+                "full_name": r.full_name,
+                "url": r.url,
+                "default_branch": r.default_branch,
+                "description": r.description,
+                "primary_language": r.primary_language,
+                "detected_stack": r.detected_stack,
+                "files_count": len(r.tree_summary or []),
+                "analyzed_files": [{"path": f.get("path"), "lines": f.get("lines"), "symbols": f.get("symbols", [])} for f in (r.analyzed_files or [])],
+                "sync_status": r.sync_status,
+                "error_message": r.error_message,
+                "last_synced_at": r.last_synced_at.isoformat() if r.last_synced_at else "",
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/academy/repos/{repo_id}/sync")
+def sync_academy_repo(repo_id: str, db: Session = Depends(get_db)):
+    repo = db.query(GitHubRepo).filter(GitHubRepo.id == repo_id).first()
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    return GitHubAcademyService().sync_repo(db, repo)
+
+
+@router.post("/academy/repos/sync-all")
+def sync_all_academy_repos(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    svc = GitHubAcademyService()
+    results = [svc.sync_repo(db, r) for r in db.query(GitHubRepo).filter(GitHubRepo.workspace_id == ws.id).all()]
+    return {"results": results}
+
+
+@router.get("/academy/courses")
+def list_courses(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    courses = db.query(Course).filter(Course.workspace_id == ws.id).order_by(Course.created_at.desc()).all()
+    out = []
+    for c in courses:
+        lessons = db.query(CourseLesson).filter(CourseLesson.course_id == c.id).order_by(CourseLesson.order_index.asc()).all()
+        out.append({
+            "id": c.id,
+            "repo_id": c.repo_id,
+            "title": c.title,
+            "level": c.level,
+            "language": c.language,
+            "description": c.description,
+            "source_grounded": c.source_grounded,
+            "modules_count": c.modules_count,
+            "lessons": [
+                {
+                    "id": l.id,
+                    "order_index": l.order_index,
+                    "module_name": l.module_name,
+                    "title": l.title,
+                    "learning_objectives": l.learning_objectives,
+                    "explanation": l.explanation,
+                    "source_files": l.source_files,
+                    "code_snippet": l.code_snippet,
+                    "diagram_spec": l.diagram_spec,
+                    "quiz_questions": l.quiz_questions,
+                    "exercise_prompt": l.exercise_prompt,
+                    "interview_qa": l.interview_qa,
+                    "linked_project_id": l.linked_project_id,
+                }
+                for l in lessons
+            ],
+        })
+    return {"courses": out}
+
+
+@router.post("/academy/repos/{repo_id}/build-course")
+def build_course(repo_id: str, language: str = "en", db: Session = Depends(get_db)):
+    repo = db.query(GitHubRepo).filter(GitHubRepo.id == repo_id).first()
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    course = GitHubAcademyService().build_course_from_repo(db, repo, language=language)
+    return {"ok": True, "course_id": course.id, "title": course.title, "modules_count": course.modules_count, "source_grounded": course.source_grounded}
+
+
+@router.post("/academy/lessons/{lesson_id}/produce-video")
+def produce_lesson_video(lesson_id: str, db: Session = Depends(get_db)):
+    user, ws = _default_workspace(db)
+    lesson = db.query(CourseLesson).filter(CourseLesson.id == lesson_id).first()
+    if not lesson:
+        raise HTTPException(status_code=404, detail="Lesson not found")
+    proj = ContentProject(
+        user_id=user.id,
+        workspace_id=ws.id,
+        title=lesson.title,
+        topic=lesson.explanation[:600],
+        category="data_engineering",
+        language="en",
+        format_profile="youtube_long",
+        aspect_ratio="16:9",
+        resolution="1280x720",
+        duration_target_sec=24,
+        animation_mode="hybrid_de_diagram",
+        visual_style="data_blueprint",
+        status="queued",
+    )
+    db.add(proj)
+    db.commit()
+    db.refresh(proj)
+    lesson.linked_project_id = proj.id
+    db.commit()
+    job = enqueue_job(
+        db,
+        ws.id,
+        job_type="full_production",
+        project_id=proj.id,
+        priority=2,
+        payload={
+            "title": proj.title,
+            "topic": proj.topic,
+            "category": "data_engineering",
+            "format_profile": "youtube_long",
+            "duration_target_sec": 24,
+            "animation_mode": "hybrid_de_diagram",
+            "code_snippet": lesson.code_snippet,
+            "diagram_nodes": (lesson.diagram_spec or {}).get("nodes", []),
+        },
+    )
+    return {"ok": True, "project": _serialize_project(proj, db), "job": _serialize_job(job)}
+
+
+# ==============================================================================
+# PUBLISHING & ANALYTICS
+# ==============================================================================
+
+@router.get("/publishing")
+def list_publishing(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    recs = db.query(PublishingRecord).filter(PublishingRecord.workspace_id == ws.id).order_by(PublishingRecord.created_at.desc()).all()
+    accts = db.query(ConnectedAccount).filter(ConnectedAccount.workspace_id == ws.id).all()
+    return {
+        "accounts": [
+            {"id": a.id, "platform": a.platform, "handle": a.account_handle, "account_type": a.account_type, "status": a.status, "scopes": a.scopes}
+            for a in accts
+        ],
+        "instagram_eligibility": PublishingService().check_instagram_eligibility(),
+        "records": [
+            {
+                "id": r.id,
+                "project_id": r.project_id,
+                "platform": r.platform,
+                "privacy_status": r.privacy_status,
+                "approval_status": r.approval_status,
+                "publish_status": r.publish_status,
+                "title": r.title,
+                "description": r.description,
+                "tags": r.tags,
+                "external_id": r.external_id,
+                "external_url": r.external_url,
+                "has_export_pack": bool(r.export_pack_path and Path(r.export_pack_path).exists()),
+                "error_message": r.error_message,
+                "published_at": r.published_at.isoformat() if r.published_at else "",
+            }
+            for r in recs
+        ],
+    }
+
+
+@router.get("/publishing/youtube/auth-url")
+def youtube_auth_url():
+    return PublishingService().build_youtube_auth_url()
+
+
+@router.get("/publishing/youtube/callback")
+def youtube_callback(code: str, db: Session = Depends(get_db)):
+    user, ws = _default_workspace(db)
+    out = PublishingService().exchange_youtube_code(db, ws.id, user.id, code)
+    if not out.get("ok"):
+        raise HTTPException(status_code=400, detail=out.get("error", "OAuth exchange failed"))
+    return RedirectResponse(url="http://localhost:5173/?tab=publishing&connected=youtube")
+
+
+@router.post("/publishing/{record_id}/approve")
+def approve_publish(record_id: str, body: ApprovePublishIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    rec = db.query(PublishingRecord).filter(PublishingRecord.id == record_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Publishing record not found")
+    rec.approval_status = "approved" if body.approve else "rejected"
+    if body.privacy_status in ("private", "unlisted", "public"):
+        rec.privacy_status = body.privacy_status
+    db.commit()
+    _audit(db, ws.id, "publish_approval", "publishing_record", rec.id, {"approved": body.approve, "privacy": rec.privacy_status})
+    return {"ok": True, "approval_status": rec.approval_status, "privacy_status": rec.privacy_status}
+
+
+@router.post("/publishing/{record_id}/upload-youtube")
+def trigger_youtube_upload(record_id: str, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    rec = db.query(PublishingRecord).filter(PublishingRecord.id == record_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Record not found")
+    proj = db.query(ContentProject).filter(ContentProject.id == rec.project_id).first()
+    v_asset = db.query(MediaAsset).filter(MediaAsset.id == proj.final_video_asset_id).first() if proj and proj.final_video_asset_id else None
+    if not v_asset:
+        raise HTTPException(status_code=400, detail="Project has no rendered video asset")
+    acct = db.query(ConnectedAccount).filter(ConnectedAccount.workspace_id == ws.id, ConnectedAccount.platform == "youtube").first()
+    return PublishingService().upload_youtube_video(db, rec, Path(v_asset.file_path), acct)
+
+
+@router.get("/publishing/{record_id}/download-pack")
+def download_export_pack(record_id: str, db: Session = Depends(get_db)):
+    rec = db.query(PublishingRecord).filter(PublishingRecord.id == record_id).first()
+    if not rec or not rec.export_pack_path or not Path(rec.export_pack_path).exists():
+        raise HTTPException(status_code=404, detail="Export pack not available")
+    return FileResponse(rec.export_pack_path, media_type="application/zip", filename=Path(rec.export_pack_path).name)
+
+
+@router.post("/publishing/projects/{project_id}/stage-instagram")
+def stage_instagram_pack(project_id: str, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    proj = db.query(ContentProject).filter(ContentProject.id == project_id).first()
+    if not proj or not proj.final_video_asset_id:
+        raise HTTPException(status_code=400, detail="Project must have a rendered video first")
+    v_asset = db.query(MediaAsset).filter(MediaAsset.id == proj.final_video_asset_id).first()
+    t_asset = db.query(MediaAsset).filter(MediaAsset.id == proj.thumbnail_asset_id).first() if proj.thumbnail_asset_id else None
+    chash = compute_publish_hash(proj.id, v_asset.sha256_hash if v_asset else "", proj.title)
+    rec = db.query(PublishingRecord).filter(PublishingRecord.workspace_id == ws.id, PublishingRecord.platform == "instagram", PublishingRecord.content_hash == chash).first()
+    if not rec:
+        rec = PublishingRecord(
+            workspace_id=ws.id, project_id=proj.id, platform="instagram", content_hash=chash,
+            privacy_status="private", approval_status="pending_approval", publish_status="export_pack_ready",
+            title=proj.title, description=(proj.seo_metadata or {}).get("description", ""), tags=(proj.seo_metadata or {}).get("tags", []),
+        )
+        db.add(rec)
+        db.commit()
+        db.refresh(rec)
+    pack = PublishingService().create_manual_export_pack(proj, v_asset, t_asset, rec)
+    if pack.get("ok"):
+        rec.export_pack_path = pack["path"]
+        rec.publish_status = "export_pack_ready"
+        db.commit()
+    return {"ok": True, "record_id": rec.id, "export_pack_size": pack.get("size_bytes", 0)}
+
+
+@router.get("/analytics")
+def get_analytics(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    rows = db.query(AnalyticsRecord).filter(AnalyticsRecord.workspace_id == ws.id).order_by(AnalyticsRecord.collected_at.desc()).all()
+    ctx = AgentContext(db=db, workspace_id=ws.id)
+    growth = AGENT_MAP["growth_optimisation"].execute({}, ctx)
+    return {
+        "records": [
+            {
+                "id": r.id,
+                "platform": r.platform,
+                "external_video_id": r.external_video_id,
+                "views": r.views,
+                "watch_time_minutes": r.watch_time_minutes,
+                "avg_view_duration_sec": r.avg_view_duration_sec,
+                "likes": r.likes,
+                "comments": r.comments,
+                "subscribers_gained": r.subscribers_gained,
+                "is_real_data": r.is_real_data,
+                "collected_at": r.collected_at.isoformat() if r.collected_at else "",
+            }
+            for r in rows
+        ],
+        "recommendations": growth.output.get("recommendations", []),
+    }
+
+
+@router.post("/analytics/sync")
+def sync_analytics(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    ctx = AgentContext(db=db, workspace_id=ws.id)
+    res = AGENT_MAP["analytics"].run({}, ctx)
+    return {"ok": res.ok, "output": res.output, "error": res.error}
+
+
+# ==============================================================================
+# LIBRARY & AUDIT LOGS
+# ==============================================================================
+
+@router.get("/assets")
+def list_assets(
+    asset_type: str | None = None,
+    asset_role: str | None = None,
+    project_id: str | None = None,
+    db: Session = Depends(get_db),
+):
+    q = db.query(MediaAsset)
+    if asset_type:
+        q = q.filter(MediaAsset.asset_type == asset_type)
+    if asset_role:
+        q = q.filter(MediaAsset.asset_role == asset_role)
+    if project_id:
+        q = q.filter(MediaAsset.project_id == project_id)
+    rows = q.order_by(MediaAsset.created_at.desc()).limit(150).all()
+    proj_map = {p.id: p for p in db.query(ContentProject).all()}
+    return {"assets": [_serialize_asset(a, proj_map) for a in rows]}
+
+
+@router.get("/audit-logs")
+def list_audit_logs(db: Session = Depends(get_db)):
+    rows = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(100).all()
+    return {
+        "logs": [
+            {"id": l.id, "actor": l.actor, "action": l.action, "entity_type": l.entity_type, "entity_id": l.entity_id, "details": l.details, "created_at": l.created_at.isoformat() if l.created_at else ""}
+            for l in rows
+        ]
+    }
+
+
+# ==============================================================================
+# THREE CHANNELS, BRANDING, KIDS SONG COMPOSER & MUSIC INTELLIGENCE
+# ==============================================================================
+
+class ChannelPatchIn(BaseModel):
+    name: str | None = None
+    tagline: str | None = None
+    description: str | None = None
+    auto_publish_enabled: bool | None = None
+    daily_publish_target: int | None = Field(default=None, ge=1, le=5)
+    setup_completed: bool | None = None
+
+
+class ComposeSongIn(BaseModel):
+    title: str = Field(..., min_length=2, max_length=240)
+    theme: str = "counting and dancing stars"
+    target_age_group: str = "3-7"
+    language: str = "en"
+    musical_style: str = "cheerful_kids_pop"
+    vocal_style: str = "cheerful_childrens_singing"
+    bpm: int = Field(default=112, ge=80, le=160)
+    made_for_kids: bool = True
+    target_min_duration_sec: int = Field(default=120, ge=30, le=600)
+
+
+class VerifyVocalIn(BaseModel):
+    audio_path: str
+
+
+class MusicScanIn(BaseModel):
+    query: str = "kids song OR nursery rhyme OR music trend"
+    language: str = "en"
+
+
+@router.get("/channels")
+def list_channels(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    channels = seed_three_channels(db, ws.id)
+    out = []
+    for ch in sorted(channels, key=lambda c: c.slot_number):
+        pcount = db.query(ContentProject).filter(ContentProject.channel_key == ch.channel_key).count()
+        out.append({
+            "id": ch.id,
+            "channel_key": ch.channel_key,
+            "slot_number": ch.slot_number,
+            "name": ch.name,
+            "name_suggestions": ch.name_suggestions,
+            "tagline": ch.tagline,
+            "description": ch.description,
+            "about_section": ch.about_section,
+            "brand_colors": ch.brand_colors,
+            "typography": ch.typography,
+            "seo_keywords": ch.seo_keywords,
+            "logo_url": _media_url(ch.logo_path),
+            "banner_url": _media_url(ch.banner_path),
+            "watermark_url": _media_url(ch.watermark_path),
+            "made_for_kids_default": ch.made_for_kids_default,
+            "daily_publish_target": ch.daily_publish_target,
+            "auto_publish_enabled": ch.auto_publish_enabled,
+            "oauth_connected": bool(ch.connected_account_id),
+            "playlist_name": ch.playlist_name,
+            "playlist_id_ext": ch.playlist_id_ext,
+            "is_playlist_section": ch.is_playlist_section,
+            "setup_completed": ch.setup_completed,
+            "projects_count": pcount,
+            "setup_checklist": build_setup_checklist(ch),
+        })
+    return {
+        "channels": out,
+        "total": len(out),
+        "primary_channel_mode": ws.primary_channel_mode,
+        "autonomous_production_enabled": ws.autonomous_production_enabled,
+        "auto_publish_enabled": ws.auto_publish_enabled,
+        "autonomous_public_publish_authorized": ws.autonomous_public_publish_authorized,
+        "default_publish_privacy": ws.default_publish_privacy,
+    }
+
+
+@router.patch("/channels/{channel_key}")
+def update_channel(channel_key: str, body: ChannelPatchIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    ch = db.query(Channel).filter(Channel.channel_key == channel_key).first()
+    if not ch:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    for field_name, val in body.model_dump(exclude_none=True).items():
+        setattr(ch, field_name, val)
+    db.commit()
+    _audit(db, ws.id, "channel_updated", "channel", ch.id, body.model_dump(exclude_none=True))
+    return {"ok": True, "channel_key": ch.channel_key}
+
+
+@router.post("/channels/{channel_key}/regenerate-branding")
+def regenerate_channel_branding(channel_key: str, db: Session = Depends(get_db)):
+    ch = db.query(Channel).filter(Channel.channel_key == channel_key).first()
+    if not ch:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    paths = generate_channel_branding_assets(ch)
+    ch.logo_path = paths["logo_path"]
+    ch.banner_path = paths["banner_path"]
+    ch.watermark_path = paths["watermark_path"]
+    db.commit()
+    return {"ok": True, "logo_url": _media_url(ch.logo_path), "banner_url": _media_url(ch.banner_path), "watermark_url": _media_url(ch.watermark_path)}
+
+
+@router.get("/songs")
+def list_songs(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    rows = db.query(SongComposition).filter(SongComposition.workspace_id == ws.id).order_by(SongComposition.created_at.desc()).all()
+    return {
+        "songs": [
+            {
+                "id": s.id,
+                "title": s.title,
+                "theme": s.theme,
+                "target_age_group": s.target_age_group,
+                "language": s.language,
+                "musical_style": s.musical_style,
+                "vocal_style": s.vocal_style,
+                "bpm": s.bpm,
+                "key_signature": s.key_signature,
+                "duration_sec": s.duration_sec,
+                "made_for_kids": s.made_for_kids,
+                "lyrics_structured": s.lyrics_structured,
+                "melody_notes_count": len(s.melody_notes or []),
+                "backing_track_url": _media_url(s.backing_track_path),
+                "midi_url": _media_url((s.quality_checks or {}).get("midi_path", "")),
+                "musicxml_url": _media_url((s.quality_checks or {}).get("musicxml_path", "")),
+                "vocal_type_detected": s.vocal_type_detected,
+                "singing_status": s.singing_status,
+                "quality_checks": s.quality_checks,
+                "blocked_reason": s.blocked_reason,
+                "created_at": s.created_at.isoformat() if s.created_at else "",
+            }
+            for s in rows
+        ]
+    }
+
+
+@router.post("/songs/compose")
+def compose_song(body: ComposeSongIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    comp = SongComposerService().compose_song(
+        db=db,
+        workspace_id=ws.id,
+        title=body.title,
+        theme=body.theme,
+        target_age_group=body.target_age_group,
+        language=body.language,
+        musical_style=body.musical_style,
+        vocal_style=body.vocal_style,
+        bpm=body.bpm,
+        made_for_kids=body.made_for_kids,
+        target_min_duration_sec=body.target_min_duration_sec,
+    )
+    return {"ok": True, "song": {
+            "id": comp.id,
+            "title": comp.title,
+            "bpm": comp.bpm,
+            "key_signature": comp.key_signature,
+            "duration_sec": comp.duration_sec,
+            "lyrics_structured": comp.lyrics_structured,
+            "melody_notes_count": len(comp.melody_notes or []),
+            "backing_track_url": _media_url(comp.backing_track_path),
+            "midi_url": _media_url((comp.quality_checks or {}).get("midi_path", "")),
+            "musicxml_url": _media_url((comp.quality_checks or {}).get("musicxml_path", "")),
+            "singing_status": comp.singing_status,
+            "quality_checks": comp.quality_checks,
+            "blocked_reason": comp.blocked_reason,
+        },
+    }
+
+
+@router.get("/songs/svs-options")
+def get_svs_options():
+    return {"providers": SVS_PROVIDER_MATRIX}
+
+
+@router.post("/songs/{song_id}/render-video")
+def render_song_music_video(song_id: str, db: Session = Depends(get_db)):
+    comp = db.query(SongComposition).filter(SongComposition.id == song_id).first()
+    if not comp:
+        raise HTTPException(status_code=404, detail="Song not found")
+    if comp.singing_status != "singing_verified":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Blocked: cannot render music video without verified sung vocals (current status: {comp.singing_status}). Ordinary spoken TTS is strictly forbidden as a substitute for singing.",
+        )
+    return {"ok": True, "message": "Ready to render beat-synced animated music video with verified sung vocal track."}
+
+
+@router.get("/system/status")
+def system_online_status(db: Session = Depends(get_db)):
+    """Real connectivity check + central production control panel snapshot."""
+    import socket
+    online = False
+    try:
+        socket.getaddrinfo("wikimedia.org", 443)
+        online = True
+    except OSError:
+        online = False
+    _, ws = _default_workspace(db)
+    return {
+        "mode": "online" if online else "offline",
+        "internet_available": online,
+        "offline_notice": "" if online else "Offline mode active: local 2D/3D animation, FFmpeg, SQLite queue & saved projects continue normally; cloud APIs wait until connectivity returns.",
+        "resources": get_system_resources().to_dict(),
+        "jobs": {
+            "pending": db.query(ProductionJob).filter(ProductionJob.status == "pending").count(),
+            "running": db.query(ProductionJob).filter(ProductionJob.status == "running").count(),
+            "waiting": db.query(ProductionJob).filter(ProductionJob.status.in_(["waiting_for_provider", "waiting_for_quota"])).count(),
+            "completed": db.query(ProductionJob).filter(ProductionJob.status == "completed").count(),
+            "failed": db.query(ProductionJob).filter(ProductionJob.status == "failed").count(),
+        },
+        "primary_channel_mode": ws.primary_channel_mode,
+        "autonomous_production_enabled": ws.autonomous_production_enabled,
+        "auto_publish_enabled": ws.auto_publish_enabled,
+        "default_publish_privacy": ws.default_publish_privacy,
+    }
+
+
+@router.post("/trends/run-daily")
+def run_daily_research_job(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    job = enqueue_job(db, ws.id, job_type="trend_discovery", priority=4, payload={"query": "data engineering OR artificial intelligence OR horror animation OR kids songs"})
+    return {"ok": True, "job": _serialize_job(job)}
+
+
+@router.post("/songs/{song_id}/verify-vocal")
+def verify_song_vocal(song_id: str, body: VerifyVocalIn, db: Session = Depends(get_db)):
+    comp = db.query(SongComposition).filter(SongComposition.id == song_id).first()
+    if not comp:
+        raise HTTPException(status_code=404, detail="Song composition not found")
+    res = verify_vocal_is_singing(Path(body.audio_path))
+    comp.vocal_type_detected = res.get("vocal_type", "unknown")
+    if res.get("is_singing"):
+        comp.vocal_track_path = body.audio_path
+        comp.singing_status = "singing_verified"
+        comp.blocked_reason = ""
+    else:
+        comp.singing_status = "blocked_speech_rejected"
+        comp.blocked_reason = res.get("reason", "Speech/TTS rejected by singing gate.")
+    db.commit()
+    return res
+
+
+@router.get("/music-intelligence")
+def list_music_trends(db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    svc = MusicIntelligenceService()
+    svc.seed_baseline_formats(db, ws.id)
+    rows = db.query(MusicTrend).filter(MusicTrend.workspace_id == ws.id).order_by(MusicTrend.created_at.desc()).all()
+    return {
+        "trends": [
+            {
+                "id": t.id,
+                "title": t.title,
+                "artist_or_source": t.artist_or_source,
+                "language": t.language,
+                "genre": t.genre,
+                "audience": t.audience,
+                "trend_direction": t.trend_direction,
+                "evidence": t.evidence,
+                "source_url": t.source_url,
+                "copyright_status": t.copyright_status,
+                "licensing_status": t.licensing_status,
+                "original_opportunity": t.original_opportunity,
+                "is_live_api": t.is_live_api,
+            }
+            for t in rows
+        ]
+    }
+
+
+@router.post("/music-intelligence/scan")
+def scan_music_trends(body: MusicScanIn, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    return MusicIntelligenceService().scan_live_music_trends(db, ws.id, query=body.query, language=body.language)

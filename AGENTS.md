@@ -123,21 +123,25 @@ Do not prioritize SaaS monetization over the owner's creator workflow.
 - Never fabricate integrations, test results or capabilities.
 
 ## 11. Development Phases
-Phase 1: Repository inspection, requirements and architecture.
+Aligned with `docs/ROADMAP.md` (9-phase roadmap):
 
-Phase 2: Backend foundation, frontend foundation and database.
+Phase 1: Foundation — repository inspection, requirements, architecture, free-provider matrix.
 
-Phase 3: Agent orchestration and persistent job execution.
+Phase 2: Application foundation — backend, frontend, SQLite WAL database, health checks.
 
-Phase 4: Free media provider integrations.
+Phase 3: Agentic orchestration — LangGraph workflows, 30 typed agents, persistent state.
 
-Phase 5: FFmpeg editing and quality assurance.
+Phase 4: Research and content creation — trend discovery, scoring, scripts, storyboards.
 
-Phase 6: YouTube and Instagram OAuth and publishing.
+Phase 5: Hybrid provider system & media production — Ollama, free-tier cloud adapters, quotas, TTS, audio.
 
-Phase 7: Analytics and feedback loop.
+Phase 6: Real animation & video production — procedural 2D animation, Blender 3D, FFmpeg rendering, QA.
 
-Phase 8: Security, testing and cloud deployment readiness.
+Phase 7: Publishing — YouTube OAuth/upload (private-first), Instagram official API / export packs.
+
+Phase 8: Analytics & Data Engineering Academy — channel feedback loop, real GitHub repo ingestion & courses.
+
+Phase 9: Reliability & production readiness — automated tests, persistence checks, Docker/PostgreSQL readiness.
 
 ## 12. First Development Rule
 Do not generate the entire application in one operation.

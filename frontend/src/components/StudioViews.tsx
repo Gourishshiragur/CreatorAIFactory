@@ -1,0 +1,1565 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Play,
+  RefreshCw,
+  Rocket,
+  ShieldAlert,
+  Square,
+  Zap,
+} from 'lucide-react';
+import { api } from '../api';
+import type { AgentInfo, AssetInfo, CategoryInfo, JobInfo, OverviewData, Project, ProviderInfo, TabId } from '../types';
+
+const statusBadge = (s: string) => {
+  if (['completed', 'available', 'passed', 'qa_passed', 'synced', 'approved', 'published', 'connected'].includes(s)) return 'ok';
+  if (['pending', 'running', 'queued', 'staged', 'waiting_for_provider', 'waiting_for_quota', 'pending_approval', 'not_configured', 'read_only', 'export_pack_ready', 'waiting'].includes(s)) return 'warn';
+  if (['failed', 'error', 'disabled_paid', 'disabled_policy', 'missing_binary', 'offline', 'rejected', 'cancelled', 'needs_revision'].includes(s)) return 'danger';
+  return 'info';
+};
+
+/* -------------------------------------------------------------------------- */
+/* 1. HOME / COMMAND CENTRE                                                   */
+/* -------------------------------------------------------------------------- */
+export function OverviewView({ overview, onNavigate, onRefresh }: { overview: OverviewData | null; onNavigate: (t: TabId) => void; onRefresh: () => void }) {
+  if (!overview) return <div className="card muted">Loading Command Centre from live FastAPI backend...</div>;
+  const k = overview.kpis;
+  const r = overview.resources;
+  return (
+    <div>
+      <div className="grid-4">
+        <div className="card"><div className="kpi-lbl">Content Projects</div><div className="kpi-val">{k.projects_total ?? 0}</div><div className="muted">QA Pass Rate: {k.qa_pass_rate !== null ? `${k.qa_pass_rate}%` : 'No QA runs yet'}</div></div>
+        <div className="card"><div className="kpi-lbl">Active / Pending Jobs</div><div className="kpi-val">{(k.jobs_running ?? 0) + (k.jobs_pending ?? 0)}</div><div className="muted">Waiting: {k.jobs_waiting ?? 0} · Failed: {k.jobs_failed ?? 0}</div></div>
+        <div className="card"><div className="kpi-lbl">Specialized Agents</div><div className="kpi-val">{k.agents_total ?? 30}</div><div className="muted">{k.agent_executions ?? 0} real executions logged</div></div>
+        <div className="card"><div className="kpi-lbl">DE GitHub Repos Synced</div><div className="kpi-val">{k.repos_synced ?? 0} / {k.repos_total ?? 4}</div><div className="muted">{k.courses_total ?? 0} grounded course(s)</div></div>
+      </div>
+
+      <div className="grid-2 mt">
+        <div className="card">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <h3>System Health & Hardware Guard</h3>
+            <button className="btn sm" onClick={onRefresh}><RefreshCw size={13} /> Refresh</button>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <tbody>
+                <tr><td className="muted">CPU / OS</td><td>{r.cpu_count} threads · {r.os}</td></tr>
+                <tr><td className="muted">RAM Available</td><td><strong>{Math.round(r.free_ram_mb)} MB</strong> free / {Math.round(r.total_ram_mb)} MB ({r.used_ram_pct}% used)</td></tr>
+                <tr><td className="muted">GPU</td><td>{r.gpu_summary} {r.has_cuda ? '(CUDA)' : '(CPU-only)'}</td></tr>
+                <tr><td className="muted">Disk Free</td><td>D:\ {r.disk_d_free_gb} GB · C:\ {r.disk_c_free_gb} GB</td></tr>
+                <tr><td className="muted">Tools</td><td className="row"><span className={`badge ${r.ffmpeg_available ? 'ok' : 'danger'}`}>FFmpeg</span><span className={`badge ${r.ffprobe_available ? 'ok' : 'danger'}`}>FFprobe</span><span className={`badge ${r.blender_available ? 'ok' : 'warn'}`}>Blender {r.blender_available ? 'Ready' : 'Not Installed'}</span></td></tr>
+                <tr><td className="muted">Local Storage Used</td><td>{k.media_storage_mb ?? 0} MB</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="card">
+          <h3>Quick Actions</h3>
+          <div className="row mb">
+            <button className="btn primary" onClick={() => onNavigate('production')}><Rocket size={14} /> New Animated Video</button>
+            <button className="btn" onClick={() => onNavigate('animation')}><Play size={14} /> 2D Animation PoC</button>
+            <button className="btn" onClick={() => onNavigate('discovery')}>Discover Trends</button>
+            <button className="btn" onClick={() => onNavigate('academy')}>Data Eng Academy</button>
+          </div>
+          <h3 className="mt">Recent Agent Executions</h3>
+          {overview.recent_executions.length === 0 ? (
+            <p className="muted">No agent executions yet. Run a production workflow, trend scan, or repo sync to see live logs.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Agent</th><th>Mode</th><th>Status</th><th>Time</th></tr></thead>
+                <tbody>
+                  {overview.recent_executions.map((e) => (
+                    <tr key={e.id}>
+                      <td>{e.agent_name}</td>
+                      <td className="muted">{e.execution_mode} ({e.provider_used})</td>
+                      <td><span className={`badge ${statusBadge(e.status)}`}>{e.status}</span></td>
+                      <td className="muted">{e.duration_ms} ms</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="card mt">
+        <h3>Recent Projects</h3>
+        {overview.recent_projects.length === 0 ? (
+          <p className="muted">No projects yet. Create one in Production Studio.</p>
+        ) : (
+          <div className="grid-3">
+            {overview.recent_projects.map((p) => (
+              <div key={p.id} className="card" style={{ background: 'var(--surface-2)' }}>
+                {p.thumbnail_url && <img src={p.thumbnail_url} alt={p.title} className="thumb mb" style={{ height: 120 }} />}
+                <strong>{p.title}</strong>
+                <div className="row mt" style={{ gap: 6 }}>
+                  <span className="badge info">{p.category}</span>
+                  <span className={`badge ${statusBadge(p.status)}`}>{p.status}</span>
+                  {p.qa_score !== null && <span className="badge ok">QA {p.qa_score}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 2. AI CONTENT DISCOVERY                                                    */
+/* -------------------------------------------------------------------------- */
+export function DiscoveryView({ categories, languages, onPromoted }: { categories: CategoryInfo[]; languages: any[]; onPromoted: () => void }) {
+  const [ideas, setIdeas] = useState<any[]>([]);
+  const [query, setQuery] = useState('artificial intelligence OR data engineering');
+  const [language, setLanguage] = useState('en');
+  const [category, setCategory] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(async () => {
+    const res = await api.trends();
+    setIdeas(res.ideas || []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const discover = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const out = await api.discoverTrends({ query, language, category: category || null });
+      setMsg(`Checked ${out.sources_checked.join(', ')} — saved ${out.saved_count} real topic(s).` + (out.source_errors?.length ? ` Errors: ${out.source_errors.join(' | ')}` : ''));
+      await load();
+    } catch (e: any) {
+      setMsg(`Error: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const promote = async (id: string) => {
+    await api.promoteIdea(id);
+    onPromoted();
+  };
+
+  return (
+    <div>
+      <div className="card">
+        <h3>Live Public Trend Discovery (Free APIs Only)</h3>
+        <p className="muted">Queries real public sources: Wikimedia Pageviews API, GDELT DOC 2.0, and YouTube Data API v3 (if key set). Never fabricates trends.</p>
+        <div className="grid-3 mt">
+          <label className="field">Search Query
+            <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+          <label className="field">Category Override (optional)
+            <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
+              <option value="">Auto-classify</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <label className="field">Language
+            <select className="select" value={language} onChange={(e) => setLanguage(e.target.value)}>
+              {languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="row mt">
+          <button className="btn primary" onClick={discover} disabled={busy}>{busy ? 'Querying Live APIs...' : 'Scan Live Trends'}</button>
+          {msg && <span className="muted">{msg}</span>}
+        </div>
+      </div>
+
+      <div className="card mt">
+        <h3>Scored Content Opportunities ({ideas.length})</h3>
+        {ideas.length === 0 ? <p className="muted">No trend records yet. Click &quot;Scan Live Trends&quot; to fetch real public data.</p> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Topic</th><th>Category</th><th>Source</th><th>Score</th><th>Action</th></tr></thead>
+              <tbody>
+                {ideas.map((i) => (
+                  <tr key={i.id}>
+                    <td>
+                      <strong>{i.title}</strong>
+                      <div className="muted">{i.rationale}</div>
+                      {i.source_url && <a href={i.source_url} target="_blank" rel="noreferrer" className="muted">Source <ExternalLink size={10} /></a>}
+                    </td>
+                    <td><span className="badge info">{i.category}</span></td>
+                    <td className="muted">{i.source}</td>
+                    <td><span className="badge ok">{i.opportunity_score}/100</span></td>
+                    <td>
+                      {i.status === 'promoted' ? <span className="badge ok">Promoted</span> : (
+                        <button className="btn sm primary" onClick={() => promote(i.id)}>Create Project</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 3. PRODUCTION STUDIO                                                       */
+/* -------------------------------------------------------------------------- */
+export function ProductionView({ categories, formats, languages, onRefresh }: { categories: CategoryInfo[]; formats: any[]; languages: any[]; onRefresh: () => void }) {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selected, setSelected] = useState<any>(null);
+  const [title, setTitle] = useState('How SCD Type 2 Keeps Banking History Clean');
+  const [topic, setTopic] = useState('Explain incremental loading and Slowly Changing Dimension Type 2 with animated Bronze, Silver, and Gold tables.');
+  const [screenplay, setScreenplay] = useState('');
+  const [category, setCategory] = useState('data_engineering');
+  const [language, setLanguage] = useState('en');
+  const [formatProfile, setFormatProfile] = useState('youtube_long');
+  const [duration, setDuration] = useState(120);
+  const [animationMode, setAnimationMode] = useState('blender_bpy');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const res = await api.projects();
+    setProjects(res.projects || []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const create = async (autoProduce: boolean) => {
+    setBusy(true); setMsg('');
+    try {
+      const res = await api.createProject({ title, topic, screenplay_text: screenplay, category, language, format_profile: formatProfile, duration_target_sec: duration, animation_mode: animationMode, auto_produce: autoProduce });
+      setMsg(autoProduce ? `Project created and full 18-agent production job queued (${res.job?.id?.slice(0, 8)}).` : 'Draft project created.');
+      await load();
+      onRefresh();
+    } catch (e: any) {
+      setMsg(`Error: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const produce = async (id: string) => {
+    await api.produceProject(id);
+    setMsg('Queued full multi-agent production workflow in persistent scheduler.');
+    await load();
+  };
+
+  const openDetail = async (id: string) => {
+    const detail = await api.projectDetail(id);
+    setSelected(detail);
+  };
+
+  return (
+    <div>
+      <div className="card">
+        <h3>Create Animated Video Project</h3>
+        <div className="grid-2 mt">
+          <label className="field">Video Title<input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+          <label className="field">Category (20 supported)
+            <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.group} — {c.name}</option>)}
+            </select>
+          </label>
+          <label className="field">Format Profile
+            <select className="select" value={formatProfile} onChange={(e) => setFormatProfile(e.target.value)}>
+              {formats.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.aspect_ratio} · {f.resolution})</option>)}
+            </select>
+          </label>
+          <label className="field">Animation Engine
+            <select className="select" value={animationMode} onChange={(e) => setAnimationMode(e.target.value)}>
+              <option value="blender_bpy">Blender 3D Animation (blender_bpy — Default)</option>
+              <option value="2d_procedural">CAIF Procedural 2D Character Animation (Explicit)</option>
+              <option value="hybrid_de_diagram">Hybrid DE Animated Diagram + Character (Explicit)</option>
+              <option value="ai_video_cloud">Free Cloud AI Video Gen (Queues honestly if unavailable)</option>
+            </select>
+          </label>
+          <label className="field">Language
+            <select className="select" value={language} onChange={(e) => setLanguage(e.target.value)}>
+              {languages.map((l) => <option key={l.code} value={l.code}>{l.name} ({l.native_name})</option>)}
+            </select>
+          </label>
+          <label className="field">Target Duration (sec)
+            <input className="input" type="number" min={6} max={180} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+          </label>
+        </div>
+        <label className="field mt">Topic / Creative Brief<textarea className="textarea" value={topic} onChange={(e) => setTopic(e.target.value)} /></label>
+        <label className="field mt">Complete Screenplay / Dialogue / Scenes (Optional — Unlimited Length, Never Truncated)<textarea className="textarea" style={{ minHeight: 120 }} placeholder="Paste full multi-scene screenplay, dialogue, character names, and ending..." value={screenplay} onChange={(e) => setScreenplay(e.target.value)} /></label>
+        <div className="row mt">
+          <button className="btn primary" disabled={busy} onClick={() => create(true)}><Rocket size={14} /> Create &amp; Queue Full Pipeline</button>
+          <button className="btn" disabled={busy} onClick={() => create(false)}>Save Draft Only</button>
+          {msg && <span className="muted">{msg}</span>}
+        </div>
+      </div>
+
+      <div className="grid-2 mt">
+        <div className="card">
+          <h3>Projects ({projects.length})</h3>
+          {projects.length === 0 ? <p className="muted">No projects yet.</p> : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Project</th><th>Mode</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {projects.map((p) => (
+                    <tr key={p.id}>
+                      <td><strong>{p.title}</strong><div className="muted">{p.category} · {p.aspect_ratio} · {p.language}</div></td>
+                      <td><span className={`badge ${p.animation_mode === 'blender_bpy' || p.animation_mode === '3d_blender' ? 'ok' : 'info'}`}>{p.animation_mode}</span></td>
+                      <td><span className={`badge ${statusBadge(p.status)}`}>{p.status}</span>{p.qa_score !== null && <div className="muted">QA {p.qa_score}</div>}</td>
+                      <td className="row" style={{ gap: 6 }}>
+                        <button className="btn sm" onClick={() => openDetail(p.id)}>Inspect</button>
+                        <button className="btn sm primary" onClick={() => produce(p.id)}>Produce</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="card">
+          <h3>Project Inspector</h3>
+          {!selected ? <p className="muted">Select a project to preview rendered video, script, storyboard, QA checks, and asset licenses.</p> : (
+            <div>
+              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                <strong>{selected.project.title}</strong>
+                <span className={`badge ${selected.project.animation_mode === 'blender_bpy' || selected.project.animation_mode === '3d_blender' ? 'ok' : 'info'}`}>Engine: {selected.project.animation_mode}</span>
+                <span className={`badge ${statusBadge(selected.project.status)}`}>{selected.project.status}</span>
+              </div>
+              {selected.project.final_video_url && <video className="preview mt" controls src={selected.project.final_video_url} />}
+              {selected.scripts?.length > 0 && <div className="mt"><div className="kpi-lbl">Script</div><div className="code-block">{selected.scripts[0].body_text}</div></div>}
+              {selected.quality_reports?.length > 0 && (
+                <div className="mt">
+                  <div className="kpi-lbl">Latest Quality Report</div>
+                  <div className="row">
+                    <span className={`badge ${selected.quality_reports[0].passed ? 'ok' : 'danger'}`}>Score {selected.quality_reports[0].overall_score}</span>
+                    <span className={`badge ${selected.quality_reports[0].copyright_passed ? 'ok' : 'danger'}`}>Copyright</span>
+                    <span className={`badge ${selected.quality_reports[0].safety_passed ? 'ok' : 'danger'}`}>Safety</span>
+                  </div>
+                  {selected.quality_reports[0].defects?.map((d: string, idx: number) => <div key={idx} className="muted">• {d}</div>)}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 4. ANIMATION STUDIO                                                        */
+/* -------------------------------------------------------------------------- */
+export function AnimationView({ categories, formats }: { categories: CategoryInfo[]; formats: any[] }) {
+  const [animTab, setAnimTab] = useState<'3d' | '2d'>('3d');
+  const [status, setStatus] = useState<any>(null);
+  const [statusLoading, setStatusLoading] = useState<boolean>(true);
+  const [statusError, setStatusError] = useState<string>('');
+  const [statusErrorKind, setStatusErrorKind] = useState<'none' | 'offline' | 'http'>('none');
+  const [statusHttpCode, setStatusHttpCode] = useState<number | null>(null);
+  // 2D state
+  const [title, setTitle] = useState('Animated Character Proof of Concept');
+  const [category, setCategory] = useState('kids_animated_songs');
+  const [formatProfile, setFormatProfile] = useState('youtube_short');
+  const [narration, setNarration] = useState('Hello! I am running locally with articulated limbs, blinking eyes, lip-sync, parallax motion, and original music at zero cost!');
+  const [mode, setMode] = useState('2d_procedural');
+  // 3D Blender state
+  const [prompt3d, setPrompt3d] = useState('Full-body 3D mascot waving in a lit studio stage with orbiting camera, floating cubes, and cast shadows.');
+  const [char3d, setChar3d] = useState('Pipeline Mentor');
+  const [env3d, setEnv3d] = useState('studio_stage');
+  const [action3d, setAction3d] = useState('wave');
+  const [aspect3d, setAspect3d] = useState('16:9');
+  const [platform3d, setPlatform3d] = useState('youtube_long');
+  const [durationMode, setDurationMode] = useState<'ai_decide' | 'custom_exact'>('ai_decide');
+  const [minDur3d, setMinDur3d] = useState<string>('');
+  const [prefDur3d, setPrefDur3d] = useState<string>('');
+  const [maxDur3d, setMaxDur3d] = useState<string>('');
+  const [customDur3d, setCustomDur3d] = useState<number>(180);
+  const [ageGroup3d, setAgeGroup3d] = useState<string>('');
+  const [durationPlan, setDurationPlan] = useState<any>(null);
+  const [storyboard3d, setStoryboard3d] = useState<any[]>([]);
+  const [activeJobId, setActiveJobId] = useState<string>('');
+  const [pollActive, setPollActive] = useState(false);
+  const [jobState, setJobState] = useState<any>(null);
+  // Shared
+  const [busy, setBusy] = useState(false);
+  const [progressNote, setProgressNote] = useState('');
+  const [result, setResult] = useState<any>(null);
+  const [result3d, setResult3d] = useState<any>(null);
+  const [err, setErr] = useState('');
+
+  const loadStatus = useCallback(async (refresh = false) => {
+    setStatusLoading(true);
+    setStatusError('');
+    setStatusErrorKind('none');
+    setStatusHttpCode(null);
+    try {
+      const s = await api.animationStatus(refresh);
+      setStatus(s);
+    } catch (e: any) {
+      setStatus(null);
+      const code = typeof e?.status === 'number' ? e.status : null;
+      setStatusHttpCode(code);
+      setStatusErrorKind(code ? 'http' : 'offline');
+      setStatusError(e?.message || 'Unable to reach /api/animation/status on backend.');
+    } finally {
+      setStatusLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStatus(false);
+  }, [loadStatus]);
+
+  useEffect(() => {
+    if (!activeJobId || !pollActive) return;
+    const poll = async () => {
+      try {
+        const j = await api.get3dJob(activeJobId);
+        setJobState(j);
+        if (['completed', 'failed', 'cancelled'].includes(j.status)) {
+          setPollActive(false);
+          setBusy(false);
+        }
+      } catch {
+        setPollActive(false);
+        setBusy(false);
+      }
+    };
+    poll();
+    const t = setInterval(poll, 2500);
+    return () => clearInterval(t);
+  }, [activeJobId, pollActive]);
+
+  const buildPlanPayload = () => ({
+    prompt: prompt3d,
+    category,
+    character_name: char3d,
+    environment: env3d,
+    aspect_ratio: aspect3d,
+    platform: platform3d,
+    duration_mode: durationMode,
+    duration_sec: durationMode === 'custom_exact' ? Math.max(5, Math.min(1800, Math.round(customDur3d || 180))) : null,
+    min_duration_sec: minDur3d.trim() ? Number(minDur3d) : null,
+    preferred_duration_sec: prefDur3d.trim() ? Number(prefDur3d) : null,
+    max_duration_sec: maxDur3d.trim() ? Number(maxDur3d) : null,
+    target_age_group: ageGroup3d,
+    action: action3d,
+  });
+
+  const planDuration = async () => {
+    setErr('');
+    try {
+      const dp = await api.planDuration3d(buildPlanPayload());
+      setDurationPlan(dp);
+      setStoryboard3d(dp.scene_plan || []);
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  };
+
+  const previewSb = async () => {
+    setErr('');
+    try {
+      const r = await api.previewStoryboard3d(buildPlanPayload());
+      setStoryboard3d(r.scenes || []);
+      if (r.duration_plan) setDurationPlan(r.duration_plan);
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  };
+
+  const startLongJob = async () => {
+    setBusy(true); setErr(''); setResult3d(null);
+    try {
+      const r = await api.start3dJob(buildPlanPayload());
+      setActiveJobId(r.job_id);
+      setJobState(r.manifest);
+      setDurationPlan(r.duration_plan || r.manifest?.duration_plan || null);
+      setStoryboard3d(r.manifest.scenes || []);
+      setPollActive(true);
+    } catch (e: any) {
+      setErr(e.message); setBusy(false);
+    }
+  };
+
+  const run2d = async () => {
+    setBusy(true); setErr(''); setResult(null); setProgressNote('Rendering 2D articulated frames at 24fps via FFmpeg...');
+    try {
+      const res = await api.render2d({ title, category, format_profile: formatProfile, duration_sec: 8, animation_mode: mode, narration_text: narration });
+      setResult(res);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false); setProgressNote('');
+    }
+  };
+
+  const run3dQuick = async () => {
+    setBusy(true); setErr(''); setResult3d(null);
+    setProgressNote(`Executing quick 5s single-scene Blender bpy test (@ 24fps, ${aspect3d}) and validating MP4 with FFprobe...`);
+    try {
+      const res = await api.render3d({
+        prompt: prompt3d,
+        category,
+        character_name: char3d,
+        environment: env3d,
+        aspect_ratio: aspect3d,
+        duration_sec: 5,
+        action: action3d,
+      });
+      setResult3d(res);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false); setProgressNote('');
+    }
+  };
+
+  return (
+    <div>
+      <div className="card mb">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <div className="row" style={{ gap: 8 }}>
+            <button className={`btn ${animTab === '3d' ? 'primary' : ''}`} onClick={() => setAnimTab('3d')}><Zap size={14} /> Blender 3D Animation</button>
+            <button className={`btn ${animTab === '2d' ? 'primary' : ''}`} onClick={() => setAnimTab('2d')}><Play size={14} /> 2D Animation</button>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <span className={`badge ${statusError ? 'danger' : statusLoading ? 'warn' : status?.blender_installed ? 'ok' : 'danger'}`}>
+              Blender: {statusError ? (statusErrorKind === 'http' ? `API Error${statusHttpCode ? ` (${statusHttpCode})` : ''}` : 'API Offline') : statusLoading ? 'Checking...' : status?.blender_installed ? `READY${status.blender_version ? ` (${status.blender_version.replace(/^Blender\s+/i, '')})` : ''}` : 'Missing'}
+            </span>
+            <span className={`badge ${statusError ? 'danger' : statusLoading ? 'warn' : status?.ffmpeg_installed ? 'ok' : 'danger'}`}>
+              FFmpeg: {statusError ? (statusErrorKind === 'http' ? `API Error${statusHttpCode ? ` (${statusHttpCode})` : ''}` : 'API Offline') : statusLoading ? 'Checking...' : status?.ffmpeg_installed ? `READY${status.ffmpeg_version ? ` (${status.ffmpeg_version.replace(/^FFMPEG\s+/i, '').split('-')[0]})` : ''}` : 'Missing'}
+            </span>
+            <span className={`badge ${statusError ? 'danger' : statusLoading ? 'warn' : status?.ffprobe_installed ? 'ok' : 'danger'}`}>
+              FFprobe: {statusError ? (statusErrorKind === 'http' ? `API Error${statusHttpCode ? ` (${statusHttpCode})` : ''}` : 'API Offline') : statusLoading ? 'Checking...' : status?.ffprobe_installed ? `READY${status.ffprobe_version ? ` (${status.ffprobe_version.replace(/^FFPROBE\s+/i, '').split('-')[0]})` : ''}` : 'Missing'}
+            </span>
+            <button className="btn sm" disabled={statusLoading} onClick={() => loadStatus(true)} title="Re-detect and verify Blender, FFmpeg, and FFprobe">
+              <RefreshCw size={12} /> Recheck
+            </button>
+          </div>
+        </div>
+        {statusError && (
+          <div className="alert err mt">
+            {statusErrorKind === 'http' ? (
+              <>
+                <strong>API endpoint error ({statusHttpCode}):</strong> {statusError}
+                {statusHttpCode === 404 && <> — an older CAIF backend process may still be running on port <code>8000</code>. Restart the backend with <code>scripts\start_caif.ps1</code> and click <strong>Recheck</strong>.</>}
+              </>
+            ) : (
+              <>
+                <strong>Backend API offline:</strong> {statusError} — confirm the CAIF backend is running on <code>http://127.0.0.1:8000</code> and click <strong>Recheck</strong>.
+              </>
+            )}
+          </div>
+        )}
+        {status && (
+          <div className="muted mt" style={{ fontSize: 11.5, display: 'grid', gap: 2 }}>
+            <div>Blender: <code>{status.blender_path || 'Not found'}</code> {status.blender_version ? `— ${status.blender_version}` : ''}{status.blender_error ? <span style={{ color: '#fb7185' }}> · {status.blender_error}</span> : null}</div>
+            <div>FFmpeg: <code>{status.ffmpeg_path || 'Not found'}</code> {status.ffmpeg_version ? `— ${status.ffmpeg_version}` : ''}{status.ffmpeg_error ? <span style={{ color: '#fb7185' }}> · {status.ffmpeg_error}</span> : null}</div>
+            <div>FFprobe: <code>{status.ffprobe_path || 'Not found'}</code> {status.ffprobe_version ? `— ${status.ffprobe_version}` : ''}{status.ffprobe_error ? <span style={{ color: '#fb7185' }}> · {status.ffprobe_error}</span> : null}</div>
+          </div>
+        )}
+      </div>
+
+      {progressNote && <div className="alert ok">{progressNote}</div>}
+      {err && <div className="alert err">{err}</div>}
+
+      {animTab === '3d' ? (
+        <div className="card">
+          <h3>Blender 3D Animation Workspace (Real `bpy` Render + FFprobe)</h3>
+          <p className="muted">Executes the installed Blender binary directly via Python `bpy` script to render consistent multi-scene 3D character movement, facial expressions, environment depth, camera moves, studio lighting, and cast shadows with laptop-aware CPU memory cleanup. Production jobs refuse to silently substitute a procedural fallback if Blender fails.</p>
+          <label className="field mt">Animation Prompt / Scene Description
+            <textarea className="textarea" value={prompt3d} onChange={(e) => setPrompt3d(e.target.value)} />
+          </label>
+          <div className="grid-3 mt">
+            <label className="field">Character
+              <select className="select" value={char3d} onChange={(e) => setChar3d(e.target.value)}>
+                {(status?.characters || ['Pipeline Mentor', 'Sunny Cub', 'Detective Vera', 'Atlas AI']).map((c: string) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">Environment
+              <select className="select" value={env3d} onChange={(e) => setEnv3d(e.target.value)}>
+                {(status?.environments || [{ id: 'studio_stage', label: 'Studio Stage' }]).map((en: any) => (
+                  <option key={en.id} value={en.id}>{en.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">Action
+              <select className="select" value={action3d} onChange={(e) => setAction3d(e.target.value)}>
+                {(status?.actions || ['wave', 'walk', 'dance', 'explain']).map((a: string) => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">Output Format
+              <select className="select" value={aspect3d} onChange={(e) => setAspect3d(e.target.value)}>
+                <option value="16:9">Landscape 16:9 (640×360 prod / 1280×720 quick)</option>
+                <option value="9:16">Portrait 9:16 (360×640 prod / 720×1280 quick)</option>
+              </select>
+            </label>
+            <label className="field">Platform
+              <select className="select" value={platform3d} onChange={(e) => {
+                const p = e.target.value;
+                setPlatform3d(p);
+                if (p === 'youtube_short' || p === 'instagram_reel') setAspect3d('9:16');
+                else setAspect3d('16:9');
+              }}>
+                <option value="youtube_long">YouTube Long-Form (No fixed cap)</option>
+                <option value="youtube_short">YouTube Shorts (≤180s platform limit)</option>
+                <option value="instagram_reel">Instagram Reels (≤90s platform limit)</option>
+              </select>
+            </label>
+            <label className="field">Duration Mode
+              <select className="select" value={durationMode} onChange={(e) => setDurationMode(e.target.value as 'ai_decide' | 'custom_exact')}>
+                <option value="ai_decide">AI Decide (Default — Content-Aware)</option>
+                <option value="custom_exact">Custom Exact Duration</option>
+              </select>
+            </label>
+            <label className="field">Category Style
+              <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <label className="field">Target Audience / Age Group
+              <input className="input" placeholder="e.g. 3-7, teens, data engineers" value={ageGroup3d} onChange={(e) => setAgeGroup3d(e.target.value)} />
+            </label>
+            {durationMode === 'custom_exact' ? (
+              <label className="field">Custom Exact Duration (sec)
+                <input className="input" type="number" min={5} max={1800} value={customDur3d} onChange={(e) => setCustomDur3d(Number(e.target.value))} />
+              </label>
+            ) : (
+              <label className="field">Min Duration (sec, optional)
+                <input className="input" type="number" min={5} max={1800} placeholder="Auto guideline" value={minDur3d} onChange={(e) => setMinDur3d(e.target.value)} />
+              </label>
+            )}
+            <label className="field">Preferred / Max (sec, optional)
+              <div className="row" style={{ gap: 6 }}>
+                <input className="input" type="number" min={5} max={1800} placeholder="Preferred" value={prefDur3d} onChange={(e) => setPrefDur3d(e.target.value)} />
+                <input className="input" type="number" min={5} max={1800} placeholder="Max (opt)" value={maxDur3d} onChange={(e) => setMaxDur3d(e.target.value)} />
+              </div>
+            </label>
+          </div>
+          <div className="row mt">
+            <button className="btn" disabled={busy} onClick={planDuration}>Plan Duration (AI)</button>
+            <button className="btn" disabled={busy} onClick={run3dQuick}>Quick 5s Preview</button>
+            <button className="btn" disabled={busy} onClick={previewSb}>Preview Multi-Scene Storyboard</button>
+            <button className="btn primary" disabled={busy} onClick={startLongJob}>
+              <Zap size={14} /> {busy ? 'Rendering Multi-Scene Blender 3D...' : durationMode === 'custom_exact' ? `Start Render (${customDur3d}s Custom)` : 'Start Production Render (AI Decide)'}
+            </button>
+            {activeJobId && jobState?.status === 'running' && (
+              <button className="btn danger sm" onClick={() => api.cancel3dJob(activeJobId)}>Cancel After Current Scene</button>
+            )}
+            {activeJobId && ['failed', 'cancelled'].includes(jobState?.status) && (
+              <button className="btn sm" onClick={async () => { setBusy(true); setErr(''); await api.resume3dJob(activeJobId); setPollActive(true); }}>Resume From Last Scene</button>
+            )}
+          </div>
+
+          {durationPlan && (
+            <div className="card mt" style={{ background: 'var(--surface-2)' }}>
+              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <strong>Intelligent Duration Plan ({durationPlan.duration_mode === 'custom_exact' ? 'Custom Exact' : 'AI Decide'})</strong>
+                <div className="row" style={{ gap: 8 }}>
+                  <span className="badge ok">Recommended: {durationPlan.recommended_duration_sec}s ({durationPlan.recommended_duration_label})</span>
+                  <span className="badge info">Scenes: {durationPlan.planned_scenes_count}</span>
+                  <span className="badge warn">Est. Render: {durationPlan.estimated_render_label}</span>
+                  {jobState?.ffprobe?.ok && <span className="badge ok">Actual (FFprobe): {jobState.ffprobe.duration_sec}s</span>}
+                </div>
+              </div>
+              <p className="muted mt" style={{ fontSize: 12.5 }}>{durationPlan.reasoning}</p>
+              {durationPlan.singing_gate_note && (
+                <div className="muted mt" style={{ fontSize: 12, color: '#fbbf24' }}>{durationPlan.singing_gate_note}</div>
+              )}
+            </div>
+          )}
+
+          {jobState && (
+            <div className={`alert mt ${jobState.status === 'failed' ? 'err' : 'ok'}`}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <strong>Job {jobState.job_id?.slice(0, 8)} — {jobState.status.toUpperCase()} ({jobState.render_engine})</strong>
+                <span className="muted">Scenes done: {jobState.completed_scenes?.length || 0} / {jobState.scenes?.length || 0} · Elapsed: {jobState.elapsed_sec}s {jobState.eta_sec !== null && jobState.status === 'running' ? `· ETA: ${jobState.eta_sec}s` : ''}</span>
+              </div>
+              <div className="progress-bar mt"><div className="progress-fill" style={{ width: `${jobState.progress_pct || 0}%` }} /></div>
+              {jobState.error && <div className="mt" style={{ color: '#fb7185' }}>{jobState.error}</div>}
+              {jobState.video_url && jobState.status === 'completed' && (
+                <div className="mt">
+                  <div className="muted">Output MP4: <code>{jobState.output_mp4}</code></div>
+                  {jobState.ffprobe?.ok && <div className="badge info mt">FFprobe: {jobState.ffprobe.width}×{jobState.ffprobe.height} · {jobState.ffprobe.fps} fps · {jobState.ffprobe.duration_sec}s · {jobState.ffprobe.video_codec}/{jobState.ffprobe.audio_codec}</div>}
+                  {jobState.qa && (
+                    <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <span className={`badge ${jobState.qa.passed ? 'ok' : 'warn'}`}>QA: {jobState.qa.passed ? 'PASSED' : 'REVIEW'}</span>
+                      <span className={`badge ${jobState.qa.av_sync_ok ? 'ok' : 'danger'}`}>A/V Sync: {jobState.qa.av_sync_ok ? 'OK' : 'Mismatch'}</span>
+                      <span className={`badge ${jobState.qa.min_duration_satisfied ? 'ok' : 'danger'}`}>Min Duration: {jobState.qa.min_duration_satisfied ? 'Met' : 'Short'}</span>
+                      <span className={`badge ${jobState.qa.complete_ending ? 'ok' : 'warn'}`}>Ending: {jobState.qa.complete_ending ? 'Complete' : 'Check'}</span>
+                      {jobState.qa.defects?.length > 0 && <span className="muted" style={{ color: '#fb7185' }}>{jobState.qa.defects.join(' ')}</span>}
+                    </div>
+                  )}
+                  <video className="preview mt" controls src={jobState.video_url} />
+                </div>
+              )}
+            </div>
+          )}
+
+          {storyboard3d.length > 0 && (
+            <div className="table-wrap mt">
+              <table>
+                <thead><tr><th>#</th><th>Scene</th><th>Action</th><th>Camera</th><th>Mood</th><th>Duration</th></tr></thead>
+                <tbody>
+                  {storyboard3d.map((s: any) => (
+                    <tr key={s.index}>
+                      <td>{s.index}</td>
+                      <td><strong>{s.title}</strong><div className="muted">{s.beat}</div></td>
+                      <td><span className="badge info">{s.action}</span></td>
+                      <td className="muted">{s.camera}</td>
+                      <td className="muted">{s.mood}</td>
+                      <td>{s.duration_sec}s</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {result3d && (
+            <div className="mt">
+              <div className={`alert ${result3d.ok ? 'ok' : 'err'}`}>
+                <div className="row" style={{ gap: 8 }}>
+                  <strong>Status: {result3d.status}</strong>
+                  <span className={`badge ${result3d.backend === 'blender_bpy' ? 'ok' : 'warn'}`}>
+                    Engine: {result3d.backend} {result3d.fallback_used ? '(Fallback)' : '(Real Blender bpy)'}
+                  </span>
+                  {result3d.ffprobe?.ok && (
+                    <span className="badge info">
+                      FFprobe: {result3d.ffprobe.width}×{result3d.ffprobe.height} · {result3d.ffprobe.fps} fps · {result3d.ffprobe.duration_sec}s · {result3d.ffprobe.video_codec}/{result3d.ffprobe.audio_codec || 'no-audio'}
+                    </span>
+                  )}
+                </div>
+                <div className="muted mt">MP4 saved at: <code>{result3d.path}</code></div>
+                <div className="muted">bpy script saved at: <code>{result3d.script_path}</code></div>
+                {result3d.blender_error && <div className="muted" style={{ color: '#fb7185' }}>Blender error: {result3d.blender_error}</div>}
+              </div>
+              {result3d.asset?.url && result3d.ok && <video className="preview" controls src={result3d.asset.url} />}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="card">
+          <h3>Procedural 2D Character Animation (Real MP4 Render)</h3>
+          <p className="muted">Frame-by-frame articulated rig (arms, legs, torso bob, blinking eyes, eyebrows, audio-envelope lip-sync), parallax hills, particles &amp; moving DE pipeline packets piped straight to FFmpeg.</p>
+          <div className="grid-2 mt">
+            <label className="field">Title<input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+            <label className="field">Category<select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <label className="field">Format<select className="select" value={formatProfile} onChange={(e) => setFormatProfile(e.target.value)}>{formats.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.resolution})</option>)}</select></label>
+            <label className="field">Animation Mode<select className="select" value={mode} onChange={(e) => setMode(e.target.value)}><option value="2d_procedural">2D Character Rig</option><option value="hybrid_de_diagram">2D Character + DE Pipeline Diagram</option></select></label>
+          </div>
+          <label className="field mt">Dialogue / Narration (drives real lip-sync)<textarea className="textarea" value={narration} onChange={(e) => setNarration(e.target.value)} /></label>
+          <div className="row mt">
+            <button className="btn primary" disabled={busy} onClick={run2d}><Play size={14} /> {busy ? 'Rendering 24fps MP4...' : 'Render Live 2D Animation'}</button>
+          </div>
+          {result?.asset && (
+            <div className="mt">
+              <div className="alert ok">Rendered {result.frames} real animated frames ({result.asset.duration_sec}s, TTS synced: {result.tts_ok ? 'Yes' : 'No'}).</div>
+              <video className="preview" controls src={result.asset.url} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5. AUDIO STUDIO                                                            */
+/* -------------------------------------------------------------------------- */
+export function AudioView() {
+  const [text, setText] = useState('Welcome to Creator AI Factory! This narration was synthesized completely offline at zero cost.');
+  const [mood, setMood] = useState('kids');
+  const [sfxKind, setSfxKind] = useState('whoosh');
+  const [voices, setVoices] = useState<any[]>([]);
+  const [lastAudio, setLastAudio] = useState<AssetInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { api.voices().then((v) => setVoices(v.sapi5_voices || [])).catch(() => {}); }, []);
+
+  const gen = async (fn: () => Promise<any>) => {
+    setBusy(true);
+    try { const r = await fn(); setLastAudio(r.asset); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="grid-2">
+      <div className="card">
+        <h3>Offline Narration (Windows SAPI5)</h3>
+        <p className="muted">Detected voices: {voices.length}. Optional Kokoro-ONNX (Apache-2.0) adapter prepared for higher-fidelity neural voices later.</p>
+        <label className="field mt">Narration Text<textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} /></label>
+        <button className="btn primary mt" disabled={busy} onClick={() => gen(() => api.tts({ text }))}>Synthesize Speech</button>
+      </div>
+      <div className="card">
+        <h3>Original Procedural Music &amp; SFX (₹0 Copyright-Safe)</h3>
+        <div className="grid-2 mt">
+          <label className="field">Music Mood
+            <select className="select" value={mood} onChange={(e) => setMood(e.target.value)}>
+              <option value="kids">Kids Cheerful Arpeggio</option>
+              <option value="uplifting">Uplifting Ambient</option>
+              <option value="tech">Data Eng / Tech Pad</option>
+              <option value="mystery">Mystery Tension</option>
+              <option value="horror">Horror Dark Drone</option>
+            </select>
+          </label>
+          <label className="field">SFX Kind
+            <select className="select" value={sfxKind} onChange={(e) => setSfxKind(e.target.value)}>
+              <option value="whoosh">Whoosh</option>
+              <option value="chime">Chime</option>
+              <option value="pop">Pop</option>
+              <option value="riser">Riser</option>
+            </select>
+          </label>
+        </div>
+        <div className="row mt">
+          <button className="btn" disabled={busy} onClick={() => gen(() => api.music({ mood, duration_sec: 8 }))}>Generate Music Bed</button>
+          <button className="btn" disabled={busy} onClick={() => gen(() => api.sfx({ kind: sfxKind }))}>Generate SFX</button>
+        </div>
+        {lastAudio && (
+          <div className="mt">
+            <div className="badge ok">{lastAudio.title} ({lastAudio.duration_sec}s)</div>
+            <audio className="preview" controls src={lastAudio.url} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 6. AGENT CONTROL CENTRE (All 30 Agents)                                    */
+/* -------------------------------------------------------------------------- */
+export function AgentsView() {
+  const [agents, setAgents] = useState<AgentInfo[]>([]);
+  const [execs, setExecs] = useState<any[]>([]);
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(async () => {
+    const [a, e] = await Promise.all([api.agents(), api.agentExecutions()]);
+    setAgents(a.agents || []);
+    setExecs(e.executions || []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const runNow = async (key: string) => {
+    setMsg(`Running ${key}...`);
+    const res = await api.runAgent(key, { topic: 'Incremental ETL Architecture' });
+    setMsg(`${key}: ${res.waiting ? 'WAITING' : res.ok ? 'COMPLETED' : 'FAILED'} (${res.mode} · ${res.provider})`);
+    await load();
+  };
+
+  return (
+    <div>
+      <div className="card">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h3>All 30 Specialized Executable Agents</h3>
+          <button className="btn sm" onClick={load}><RefreshCw size={13} /> Refresh</button>
+        </div>
+        {msg && <div className="alert ok mt">{msg}</div>}
+        <div className="table-wrap mt">
+          <table>
+            <thead><tr><th>#</th><th>Agent</th><th>Group</th><th>Runs</th><th>Last Status</th><th>Action</th></tr></thead>
+            <tbody>
+              {agents.map((a) => (
+                <tr key={a.key}>
+                  <td className="muted">{a.number}</td>
+                  <td><strong>{a.name}</strong><div className="muted">{a.responsibility}</div></td>
+                  <td className="muted">{a.group}</td>
+                  <td>{a.executions_count}</td>
+                  <td><span className={`badge ${statusBadge(a.last_status)}`}>{a.last_status}</span>{a.last_provider && <div className="muted">{a.last_provider}</div>}</td>
+                  <td><button className="btn sm" onClick={() => runNow(a.key)}>Run</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="card mt">
+        <h3>Recent Execution History</h3>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Agent</th><th>Mode / Provider</th><th>Status</th><th>Duration</th><th>Error</th></tr></thead>
+            <tbody>
+              {execs.map((e) => (
+                <tr key={e.id}>
+                  <td>{e.agent_name}</td>
+                  <td className="muted">{e.execution_mode} · {e.provider_used}</td>
+                  <td><span className={`badge ${statusBadge(e.status)}`}>{e.status}</span></td>
+                  <td className="muted">{e.duration_ms} ms</td>
+                  <td className="muted">{e.error_message || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 7. JOB SCHEDULER                                                           */
+/* -------------------------------------------------------------------------- */
+export function SchedulerView() {
+  const [jobs, setJobs] = useState<JobInfo[]>([]);
+  const load = useCallback(async () => {
+    const r = await api.jobs();
+    setJobs(r.jobs || []);
+  }, []);
+  useEffect(() => { load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, [load]);
+
+  const queueTest = async (jobType: string) => {
+    await api.createJob({ job_type: jobType, priority: 4, payload: { title: `Scheduled ${jobType}` } });
+    await load();
+  };
+
+  return (
+    <div className="card">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h3>Persistent SQLite WAL Job Scheduler (Resumes After Restart)</h3>
+        <div className="row">
+          <button className="btn sm" onClick={() => queueTest('trend_discovery')}>+ Queue Trend Scan</button>
+          <button className="btn sm" onClick={() => queueTest('ai_video')}>+ Queue Cloud AI Video (Honest Wait Test)</button>
+          <button className="btn sm" onClick={load}><RefreshCw size={13} /></button>
+        </div>
+      </div>
+      {jobs.length === 0 ? <p className="muted mt">No jobs in queue yet.</p> : (
+        <div className="table-wrap mt">
+          <table>
+            <thead><tr><th>Job Type</th><th>Priority</th><th>Status</th><th>Progress</th><th>Attempts</th><th>Actions</th></tr></thead>
+            <tbody>
+              {jobs.map((j) => (
+                <tr key={j.id}>
+                  <td><strong>{j.job_type}</strong><div className="muted">{j.current_stage}</div>{j.waiting_reason && <div className="muted" style={{ color: '#fbbf24' }}>{j.waiting_reason}</div>}{j.error_message && <div className="muted" style={{ color: '#fb7185' }}>{j.error_message}</div>}</td>
+                  <td>P{j.priority}</td>
+                  <td><span className={`badge ${statusBadge(j.status)}`}>{j.status}</span></td>
+                  <td style={{ minWidth: 120 }}><div className="progress-bar"><div className="progress-fill" style={{ width: `${j.progress_pct}%` }} /></div><div className="muted">{j.progress_pct}%</div></td>
+                  <td>{j.attempts}/{j.max_attempts}</td>
+                  <td className="row" style={{ gap: 6 }}>
+                    <button className="btn sm" onClick={() => api.runJobNow(j.id).then(load)}><Play size={11} /> Run</button>
+                    <button className="btn sm" onClick={() => api.retryJob(j.id).then(load)}>Retry</button>
+                    <button className="btn sm danger" onClick={() => api.cancelJob(j.id).then(load)}><Square size={11} /></button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 8. DATA ENGINEERING ACADEMY                                                */
+/* -------------------------------------------------------------------------- */
+export function AcademyView({ onProduced }: { onProduced: () => void }) {
+  const [repos, setRepos] = useState<any[]>([]);
+  const [courses, setCourses] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(async () => {
+    const [r, c] = await Promise.all([api.repos(), api.courses()]);
+    setRepos(r.repos || []);
+    setCourses(c.courses || []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const syncRepo = async (id: string) => {
+    setBusy(true); setMsg('Inspecting real GitHub repository...');
+    const res = await api.syncRepo(id);
+    setMsg(res.ok ? `Synced ${res.repo}: ${res.files_found} files found, ${res.files_analyzed} inspected.` : `Sync error: ${res.error}`);
+    setBusy(false); await load();
+  };
+
+  const buildCourse = async (id: string) => {
+    setBusy(true);
+    const res = await api.buildCourse(id);
+    setMsg(`Built course "${res.title}" (${res.modules_count} lessons, source-grounded: ${res.source_grounded ? 'Yes' : 'Sync repo first'}).`);
+    setBusy(false); await load();
+  };
+
+  return (
+    <div>
+      <div className="card">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h3>Connected Real GitHub Repositories</h3>
+          <button className="btn sm primary" disabled={busy} onClick={async () => { setBusy(true); await api.syncAllRepos(); setBusy(false); await load(); }}>Sync All 4 Repos</button>
+        </div>
+        {msg && <div className="alert ok mt">{msg}</div>}
+        <div className="grid-2 mt">
+          {repos.map((r) => (
+            <div key={r.id} className="card" style={{ background: 'var(--surface-2)' }}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <strong>{r.full_name}</strong>
+                <span className={`badge ${statusBadge(r.sync_status)}`}>{r.sync_status}</span>
+              </div>
+              <p className="muted">{r.description || 'Not synced yet — click Sync Repo to read README, tree, and real code.'}</p>
+              {r.error_message && <div className="alert err">{r.error_message}</div>}
+              <div className="row mb" style={{ gap: 6 }}>
+                {(r.detected_stack || []).map((s: string) => <span key={s} className="badge info">{s}</span>)}
+              </div>
+              <div className="row">
+                <button className="btn sm" disabled={busy} onClick={() => syncRepo(r.id)}>Sync Repo</button>
+                <button className="btn sm primary" disabled={busy} onClick={() => buildCourse(r.id)}>Build Course</button>
+                <a href={r.url} target="_blank" rel="noreferrer" className="btn sm">GitHub <ExternalLink size={12} /></a>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="card mt">
+        <h3>Generated Source-Grounded Courses ({courses.length})</h3>
+        {courses.length === 0 ? <p className="muted">Sync a repository and click &quot;Build Course&quot; to generate real lessons, code walkthroughs, quizzes, and interview prep.</p> : courses.map((c) => (
+          <div key={c.id} className="card mt" style={{ background: 'var(--surface-2)' }}>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <strong>{c.title}</strong>
+              <span className={`badge ${c.source_grounded ? 'ok' : 'warn'}`}>{c.source_grounded ? 'Source Grounded' : 'Pending Repo Sync'}</span>
+            </div>
+            <p className="muted">{c.description}</p>
+            <div className="grid-2 mt">
+              {c.lessons.map((l: any) => (
+                <div key={l.id} className="card">
+                  <div className="muted">{l.module_name}</div>
+                  <strong>{l.title}</strong>
+                  <p className="muted">{l.explanation.slice(0, 220)}</p>
+                  {l.code_snippet && <div className="code-block mb">{l.code_snippet.slice(0, 420)}</div>}
+                  <button className="btn sm primary" onClick={async () => { await api.produceLessonVideo(l.id); onProduced(); }}>Produce Animated Lecture Video</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 9. PUBLISHING CENTRE                                                       */
+/* -------------------------------------------------------------------------- */
+export function PublishingView() {
+  const [data, setData] = useState<any>(null);
+  const [msg, setMsg] = useState('');
+  const load = useCallback(async () => { setData(await api.publishing()); }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const connectYT = async () => {
+    const res = await api.youtubeAuthUrl();
+    if (res.ok) window.open(res.auth_url, '_blank');
+    else setMsg(res.error);
+  };
+
+  if (!data) return <div className="card muted">Loading publishing status...</div>;
+  return (
+    <div>
+      <div className="grid-2">
+        <div className="card">
+          <h3>YouTube Official API (Private-First)</h3>
+          <p className="muted">Uses YouTube Data API v3 (`videos.insert` 100/day bucket). Refresh tokens expire every 7 days while Google OAuth consent screen is in Testing mode.</p>
+          <button className="btn primary mt" onClick={connectYT}>Connect YouTube via OAuth 2.0</button>
+        </div>
+        <div className="card">
+          <h3>Instagram Official API Eligibility</h3>
+          <p className="muted">{data.instagram_eligibility.account_requirement}</p>
+          {data.instagram_eligibility.official_api_ready ? (
+            <span className="badge ok">API Configured</span>
+          ) : (
+            <div className="alert err mt">
+              <strong>Not Ready for Direct API:</strong> Missing {data.instagram_eligibility.missing_requirements.join(', ')}. Compliant manual Export Pack ZIP is supported.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {msg && <div className="alert err mt">{msg}</div>}
+
+      <div className="card mt">
+        <h3>Publishing Queue &amp; History ({data.records.length})</h3>
+        {data.records.length === 0 ? <p className="muted">No staged uploads yet. Completing a project workflow automatically stages it here as Private Pending Approval.</p> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Title</th><th>Platform</th><th>Privacy</th><th>Approval</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                {data.records.map((r: any) => (
+                  <tr key={r.id}>
+                    <td><strong>{r.title}</strong>{r.external_url && <div><a href={r.external_url} target="_blank" rel="noreferrer">{r.external_url}</a></div>}{r.error_message && <div className="muted" style={{ color: '#fb7185' }}>{r.error_message}</div>}</td>
+                    <td>{r.platform}</td>
+                    <td><span className="badge info">{r.privacy_status}</span></td>
+                    <td><span className={`badge ${statusBadge(r.approval_status)}`}>{r.approval_status}</span></td>
+                    <td><span className={`badge ${statusBadge(r.publish_status)}`}>{r.publish_status}</span></td>
+                    <td className="row" style={{ gap: 6 }}>
+                      {r.approval_status !== 'approved' && <button className="btn sm" onClick={() => api.approvePublish(r.id, { privacy_status: 'private', approve: true }).then(load)}><CheckCircle2 size={12} /> Approve Private</button>}
+                      {r.platform === 'youtube' && r.approval_status === 'approved' && r.publish_status !== 'published' && <button className="btn sm primary" onClick={() => api.uploadYouTube(r.id).then((res) => { if (!res.ok) setMsg(res.error); load(); })}>Upload</button>}
+                      {r.has_export_pack && <a className="btn sm" href={`/api/publishing/${r.id}/download-pack`}><Download size={12} /> Export ZIP</a>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 10. ANALYTICS & GROWTH                                                     */
+/* -------------------------------------------------------------------------- */
+export function AnalyticsView() {
+  const [data, setData] = useState<any>(null);
+  const load = useCallback(async () => { setData(await api.analytics()); }, []);
+  useEffect(() => { load(); }, [load]);
+
+  if (!data) return <div className="card muted">Loading analytics...</div>;
+  return (
+    <div>
+      <div className="card">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h3>Growth Optimisation Recommendations (Real Data Only)</h3>
+          <button className="btn sm primary" onClick={() => api.syncAnalytics().then(load)}>Sync YouTube Stats</button>
+        </div>
+        {data.recommendations.map((rec: string, i: number) => <div key={i} className="alert mt">{rec}</div>)}
+      </div>
+      <div className="card mt">
+        <h3>Collected Metrics ({data.records.length})</h3>
+        {data.records.length === 0 ? <p className="muted">Zero fabricated metrics. Connect and publish a YouTube video to pull real view/like/comment statistics.</p> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Video ID</th><th>Platform</th><th>Views</th><th>Likes</th><th>Comments</th><th>Collected</th></tr></thead>
+              <tbody>
+                {data.records.map((r: any) => (
+                  <tr key={r.id}><td>{r.external_video_id}</td><td>{r.platform}</td><td>{r.views}</td><td>{r.likes}</td><td>{r.comments}</td><td className="muted">{r.collected_at}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 11. PROVIDERS & RESOURCE SETTINGS                                          */
+/* -------------------------------------------------------------------------- */
+export function ProvidersView({ overview, onRefresh }: { overview: OverviewData | null; onRefresh: () => void }) {
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [matrix, setMatrix] = useState<any[]>([]);
+  const [research, setResearch] = useState<any[]>([]);
+  const [usage, setUsage] = useState<any[]>([]);
+  const [cloudVideo, setCloudVideo] = useState<any[]>([]);
+  const [creds, setCreds] = useState<any[]>([]);
+  const [draftKeys, setDraftKeys] = useState<Record<string, Record<string, string>>>({});
+  const [credMsg, setCredMsg] = useState('');
+  const [colabUrl, setColabUrl] = useState('');
+  const [cloudMsg, setCloudMsg] = useState('');
+  const [ollama, setOllama] = useState<any>({ online: false, models: [] });
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(async () => {
+    const [r, u, m, cv, cr] = await Promise.all([
+      api.resources(), api.providerUsage(), api.providerMatrix(), api.cloudVideoCandidates(), api.providerCredentials(),
+    ]);
+    setProviders(r.providers || []);
+    setOllama(r.ollama || { online: false, models: [] });
+    setUsage(u.usage || []);
+    setMatrix(m.capabilities || []);
+    setResearch(m.ecosystem_research || []);
+    setCloudVideo(cv.candidates || []);
+    setCreds(cr.credentials || []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const evalAll = async () => {
+    setMsg('Probing real local & free provider availability...');
+    const res = await api.evaluateProviders();
+    setMsg(`Evaluated ${res.evaluated_count} provider capability entries (₹0 paid calls made).`);
+    await load();
+  };
+
+  const cleanup = async () => {
+    const res = await api.cleanupTmp();
+    setMsg(`Cleaned ${res.removed_files} temporary file(s), freed ${(res.freed_bytes / 1024).toFixed(1)} KB.`);
+  };
+
+  return (
+    <div>
+      <div className="card">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h3>Provider Intelligence Control Centre (Strict ₹0 Mode)</h3>
+          <div className="row">
+            <button className="btn sm primary" onClick={evalAll}>Re-evaluate Providers</button>
+            <button className="btn sm" onClick={cleanup}>Cleanup Temp Files</button>
+            <button className="btn sm" onClick={() => { load(); onRefresh(); }}><RefreshCw size={13} /> Refresh</button>
+          </div>
+        </div>
+        {msg && <div className="alert ok mt">{msg}</div>}
+        <div className="row mt">
+          <span className="badge ok"><ShieldAlert size={12} /> Paid APIs Hard-Blocked</span>
+          <span className={`badge ${ollama.online ? 'ok' : 'warn'}`}>Ollama: {ollama.online ? `Online (${ollama.models.length} models)` : 'Offline'}</span>
+          {overview && (
+            <label className="row muted" style={{ cursor: 'pointer' }}>
+              <input type="checkbox" checked={overview.workspace.monetized_channel} onChange={(e) => api.updateWorkspace({ monetized_channel: e.target.checked }).then(onRefresh)} />
+              Monetized Channel Mode (blocks non-commercial assets)
+            </label>
+          )}
+        </div>
+      </div>
+
+      {creds.length > 0 && (
+        <div className="card mt">
+          <h3>Secure Encrypted API Key Manager (Local Fernet Store, ₹0)</h3>
+          <p className="muted" style={{ marginTop: 4 }}>
+            Keys are encrypted on your laptop in <code>storage/secrets/provider_keys.enc</code> (Git-ignored). Plaintext keys are{' '}
+            <strong>never</strong> returned to the browser or printed in logs. One-time setup — CAIF routes each task automatically.
+          </p>
+          {credMsg && <div className="alert info mt">{credMsg}</div>}
+          <div className="table-wrap mt">
+            <table>
+              <thead><tr><th>Free Provider (No Card)</th><th>Key Input (Masked)</th><th>Status</th><th>Enabled</th><th>Actions</th></tr></thead>
+              <tbody>
+                {creds.map((c) => {
+                  const fields = Object.keys(c.fields || {});
+                  return (
+                    <tr key={c.provider_id}>
+                      <td>
+                        <strong>{c.label}</strong>
+                        <div className="muted" style={{ fontSize: 11 }}>
+                          <a href={c.docs} target="_blank" rel="noreferrer">Official free key portal</a>
+                        </div>
+                      </td>
+                      <td>
+                        <div style={{ display: 'grid', gap: 4 }}>
+                          {fields.map((fname) => (
+                            <input
+                              key={fname}
+                              type="password"
+                              autoComplete="off"
+                              placeholder={c.fields[fname].configured ? `${fname} (${c.fields[fname].masked_hint})` : `Paste ${fname}`}
+                              value={draftKeys[c.provider_id]?.[fname] || ''}
+                              onChange={(e) => setDraftKeys((prev) => ({
+                                ...prev,
+                                [c.provider_id]: { ...(prev[c.provider_id] || {}), [fname]: e.target.value },
+                              }))}
+                              style={{ minWidth: 200 }}
+                            />
+                          ))}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`badge ${c.configured ? 'ok' : 'info'}`}>{c.configured ? 'Configured' : 'Not set'}</span>
+                      </td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(c.enabled)}
+                          onChange={async (e) => {
+                            await api.saveProviderCredential({ provider_id: c.provider_id, enabled: e.target.checked });
+                            setCredMsg(`${c.provider_id} ${e.target.checked ? 'enabled' : 'disabled'}.`);
+                            await load();
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <div className="row" style={{ gap: 4 }}>
+                          <button
+                            className="btn sm primary"
+                            onClick={async () => {
+                              const vals = draftKeys[c.provider_id] || {};
+                              try {
+                                await api.saveProviderCredential({ provider_id: c.provider_id, values: vals, enabled: true });
+                                setDraftKeys((prev) => ({ ...prev, [c.provider_id]: {} }));
+                                setCredMsg(`Encrypted & saved ${c.provider_id} locally.`);
+                                await load();
+                              } catch (err: any) {
+                                setCredMsg(`Save failed: ${err.message}`);
+                              }
+                            }}
+                          >Save</button>
+                          <button
+                            className="btn sm"
+                            onClick={async () => {
+                              setCredMsg(`Testing ${c.provider_id}...`);
+                              const r = await api.testProviderCredential(c.provider_id);
+                              setCredMsg(r.ok ? `${c.provider_id} ONLINE (${r.model || r.message || 'ok'})` : `${c.provider_id} test failed: ${r.error}`);
+                            }}
+                          >Test</button>
+                          {c.configured && (
+                            <button
+                              className="btn sm danger"
+                              onClick={async () => {
+                                await api.revokeProviderCredential(c.provider_id);
+                                setCredMsg(`Revoked local key for ${c.provider_id}.`);
+                                await load();
+                              }}
+                            >Revoke</button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {cloudVideo.length > 0 && (
+        <div className="card mt">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <h3>Free Cloud GPU Realistic Human Video Workers (₹0)</h3>
+            <button
+              className="btn sm primary"
+              onClick={async () => {
+                try {
+                  const res = await api.exportCloudVideoPromptPack({});
+                  setCloudMsg(`Exported ${res.scene_count} realistic scene prompts to ${res.saved_to}`);
+                } catch (e: any) {
+                  setCloudMsg(`Prompt pack export failed: ${e.message}`);
+                }
+              }}
+            >
+              Export Prompt Pack JSON
+            </button>
+          </div>
+          <p className="muted" style={{ marginTop: 6 }}>
+            Intel UHD 620 cannot run photorealistic video diffusion locally. Use our turnkey free notebook{' '}
+            <code>notebooks/caif_free_gpu_video_worker.ipynb</code> on <strong>Kaggle Dual T4 (~30 hrs/wk free)</strong> or{' '}
+            <strong>Google Colab Free T4</strong> (Wan 2.2 Apache-2.0 / LTX-Video), then stitch clips with CAIF&apos;s verified Hindi multi-voice audio.
+          </p>
+          <div className="row mt" style={{ gap: 8 }}>
+            <input
+              placeholder="Paste trycloudflare URL from Colab/Kaggle (optional)"
+              value={colabUrl}
+              onChange={(e) => setColabUrl(e.target.value)}
+              style={{ flex: 1, minWidth: 260 }}
+            />
+            <button
+              className="btn sm"
+              onClick={async () => {
+                setCloudMsg('Testing free cloud GPU endpoint...');
+                const res = await api.testCloudVideoEndpoint(colabUrl);
+                setCloudMsg(res.ok ? `Worker ONLINE: ${res.worker?.model} on ${res.worker?.gpu}` : `Not connected: ${res.error}`);
+              }}
+            >
+              Test Endpoint
+            </button>
+          </div>
+          {cloudMsg && <div className="alert info mt">{cloudMsg}</div>}
+          <div className="table-wrap mt">
+            <table>
+              <thead><tr><th>Free Option</th><th>License</th><th>Credit Card?</th><th>Status</th><th>How to Use</th></tr></thead>
+              <tbody>
+                {cloudVideo.map((c) => (
+                  <tr key={c.id}>
+                    <td><strong>{c.name}</strong></td>
+                    <td className="muted">{c.license}</td>
+                    <td><span className="badge ok">No</span></td>
+                    <td><span className={`badge ${c.status === 'configured' ? 'ok' : 'info'}`}>{c.status}</span></td>
+                    <td className="muted">{c.notes}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {matrix.length > 0 && (
+        <div className="card mt">
+          <h3>14-Capability Multi-Provider Selection Matrix</h3>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Capability</th><th>Selected Best Free Provider</th><th>Eligible / Total</th><th>Status</th></tr></thead>
+              <tbody>
+                {matrix.map((c) => (
+                  <tr key={c.capability_id}>
+                    <td><strong>{c.capability_name}</strong></td>
+                    <td>{c.selected_provider ? <code>{c.selected_provider}</code> : <span className="muted">None available (honestly queued)</span>}</td>
+                    <td>{c.eligible_count} / {c.total_providers}</td>
+                    <td><span className={`badge ${c.status === 'AVAILABLE' ? 'ok' : 'warn'}`}>{c.status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="card mt">
+        <h3>Provider Eligibility Registry ({providers.length})</h3>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Provider</th><th>Capability</th><th>Tier</th><th>Billing?</th><th>Status</th><th>Notes</th></tr></thead>
+            <tbody>
+              {providers.map((p) => (
+                <tr key={p.provider_id}>
+                  <td><strong>{p.name}</strong></td>
+                  <td>{p.capability}</td>
+                  <td><span className="badge info">{p.tier}</span></td>
+                  <td>{p.requires_billing ? <span className="badge danger">Paid</span> : <span className="badge ok">Free</span>}</td>
+                  <td><span className={`badge ${statusBadge(p.status)}`}>{p.status}</span></td>
+                  <td className="muted">{p.unavailable_reason || p.notes}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {research.length > 0 && (
+        <div className="card mt">
+          <h3>Verified Open-Source &amp; Cloud Ecosystem Research (2026 Audit)</h3>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Platform / Model</th><th>Capabilities</th><th>Free vs Paid</th><th>Hardware</th><th>License</th><th>API / Auth</th><th>CAIF Status</th></tr></thead>
+              <tbody>
+                {research.map((r) => (
+                  <tr key={r.platform}>
+                    <td><strong>{r.platform}</strong><div className="muted">{r.integration}</div></td>
+                    <td className="muted">{r.capabilities}</td>
+                    <td>{r.cost_tier}</td>
+                    <td className="muted">{r.hardware}</td>
+                    <td className="muted">{r.license}</td>
+                    <td className="muted">{r.api_auth}</td>
+                    <td><span className={`badge ${r.caif_status === 'WORKS_NOW' ? 'ok' : (r.caif_status === 'NEEDS_INTEGRATION' ? 'info' : (r.caif_status === 'PAID_DISABLED' ? 'danger' : 'warn'))}`}>{r.caif_status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {usage.length > 0 && (
+        <div className="card mt">
+          <h3>Daily Usage &amp; Cooldown Ledger</h3>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Provider</th><th>Date (UTC)</th><th>Requests</th><th>Errors</th><th>Cooldown</th></tr></thead>
+              <tbody>
+                {usage.map((u, i) => (
+                  <tr key={i}><td>{u.provider_id}</td><td>{u.usage_date}</td><td>{u.request_count}</td><td>{u.error_count}</td><td className="muted">{u.cooldown_until || 'None'}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 12. PROJECT LIBRARY                                                        */
+/* -------------------------------------------------------------------------- */
+export function LibraryView() {
+  const [assets, setAssets] = useState<any[]>([]);
+  const [projects, setProjects] = useState<any[]>([]);
+  const [filter, setFilter] = useState('');
+  const [roleFilter, setRoleFilter] = useState('final');
+  const load = useCallback(async () => {
+    const [r, p] = await Promise.all([api.assets(filter || undefined, roleFilter || undefined), api.projects()]);
+    setAssets(r.assets || []);
+    setProjects(p.projects || []);
+  }, [filter, roleFilter]);
+  useEffect(() => { load(); }, [load]);
+
+  return (
+    <div>
+      {projects.length > 0 && (
+        <div className="card mb">
+          <h3>Projects &amp; Selected Render Engine ({projects.length})</h3>
+          <div className="table-wrap mt">
+            <table>
+              <thead><tr><th>Title</th><th>Category</th><th>Engine</th><th>Format</th><th>Status</th></tr></thead>
+              <tbody>
+                {projects.map((p) => (
+                  <tr key={p.id}>
+                    <td><strong>{p.title}</strong></td>
+                    <td className="muted">{p.category}</td>
+                    <td><span className={`badge ${p.animation_mode === 'blender_bpy' || p.animation_mode === '3d_blender' ? 'ok' : 'info'}`}>{p.animation_mode}</span></td>
+                    <td className="muted">{p.aspect_ratio} · {p.language}</td>
+                    <td><span className={`badge ${statusBadge(p.status)}`}>{p.status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      <div className="card">
+      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <h3>Video Library &amp; Asset Provenance ({assets.length})</h3>
+        <div className="row" style={{ gap: 8 }}>
+          <select className="select" style={{ width: 190 }} value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
+            <option value="final">Final Production Only</option>
+            <option value="preview">Preview Renders</option>
+            <option value="intermediate">Intermediate Assets</option>
+            <option value="superseded">Superseded / Legacy</option>
+            <option value="failed">Failed Renders</option>
+            <option value="">All Roles</option>
+          </select>
+          <select className="select" style={{ width: 180 }} value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="">All Asset Types</option>
+            <option value="video">Videos</option>
+            <option value="thumbnail">Thumbnails</option>
+            <option value="audio">Narration / TTS</option>
+            <option value="music">Music</option>
+            <option value="sfx">SFX</option>
+            <option value="blender_script">Blender 3D Scripts</option>
+          </select>
+        </div>
+      </div>
+      {assets.length === 0 ? <p className="muted mt">No assets match this filter.</p> : (
+        <div className="grid-3 mt">
+          {assets.map((a) => (
+            <div key={a.id} className="card" style={{ background: 'var(--surface-2)' }}>
+              <strong>{a.title || a.asset_type}</strong>
+              <div className="muted mb" style={{ fontSize: 11.5 }}>
+                Actual engine: <code>{a.provider}</code>
+                {a.project_selected_engine ? ` · Selected: ${a.project_selected_engine}` : ''}
+                {a.job_id ? ` · Job: ${a.job_id.slice(0, 8)}` : ''}
+                {a.version_id ? ` · ${a.version_id}` : ''}
+              </div>
+              <div className="muted mb" style={{ fontSize: 11 }}>
+                {a.project_title ? `${a.project_title} · ` : ''}{a.license_type} · {a.duration_sec ? `${a.duration_sec}s · ` : ''}{(a.size_bytes / 1024).toFixed(1)} KB
+              </div>
+              {a.engine_mismatch && (
+                <div className="alert err" style={{ padding: '6px 8px', marginBottom: 8 }}>
+                  ENGINE MISMATCH: selected <code>{a.project_selected_engine}</code> but rendered with <code>{a.provider}</code>
+                </div>
+              )}
+              {a.asset_type === 'video' && a.url && <video className="preview" controls src={a.url} />}
+              {a.asset_type === 'thumbnail' && a.url && <img className="thumb" src={a.url} alt={a.title} />}
+              {['audio', 'music', 'sfx'].includes(a.asset_type) && a.url && <audio className="preview" controls src={a.url} />}
+              <div className="row mt" style={{ gap: 6 }}>
+                <span className={`badge ${a.asset_role === 'final' ? 'ok' : (a.asset_role === 'superseded' || a.asset_role === 'failed' ? 'danger' : 'warn')}`}>{a.asset_role}</span>
+                <span className="badge info">{a.asset_type}</span>
+                <span className={`badge ${a.commercial_safe ? 'ok' : 'warn'}`}>{a.commercial_safe ? 'Commercial Safe' : 'Non-Commercial'}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+    </div>
+  );
+}
