@@ -189,6 +189,7 @@ class ProjectCreateIn(BaseModel):
     max_duration_sec: int | None = Field(default=None, ge=5, le=1800)
     animation_mode: str = "blender_bpy"
     visual_style: str = "default"
+    camera_preset: str = "slow_dolly_in"
     auto_produce: bool = False
 
 
@@ -1112,6 +1113,7 @@ def create_project(body: ProjectCreateIn, db: Session = Depends(get_db)):
                         "duration_target_sec": ep.duration_target_sec,
                         "animation_mode": ep.animation_mode,
                         "visual_style": ep.visual_style,
+                        "camera_preset": body.camera_preset,
                     }
                     if any(k in cur_p and cur_p.get(k) != v for k, v in payload_updates.items()):
                         updated = True
@@ -1199,6 +1201,7 @@ def create_project(body: ProjectCreateIn, db: Session = Depends(get_db)):
                 "preferred_duration_sec": body.preferred_duration_sec,
                 "max_duration_sec": body.max_duration_sec,
                 "animation_mode": proj.animation_mode,
+                "camera_preset": body.camera_preset,
             },
         )
         proj.status = "queued"
@@ -1670,6 +1673,37 @@ def structure_script_endpoint(body: dict[str, Any]):
         category=str(body.get("category") or "horror"),
         language=str(body.get("language") or "hi"),
         default_scene_duration_sec=float(body.get("default_scene_duration_sec") or 12.0),
+    )
+
+
+@router.get("/scripts/camera-presets")
+def list_camera_presets():
+    from app.services.production_script import (
+        CINEMATIC_CAMERA_PRESETS,
+        DEFAULT_CINEMATIC_NEGATIVE,
+        DEFAULT_CINEMATIC_STYLE,
+    )
+    return {
+        "style_default": DEFAULT_CINEMATIC_STYLE,
+        "negative_default": DEFAULT_CINEMATIC_NEGATIVE,
+        "presets": [
+            {"id": k, "label": v["label"], "instruction": v["instruction"]}
+            for k, v in CINEMATIC_CAMERA_PRESETS.items()
+        ],
+    }
+
+
+@router.post("/scripts/cinematic-prompt")
+def build_cinematic_prompt_endpoint(body: dict[str, Any]):
+    from app.services.production_script import build_cinematic_scene_prompt
+    return build_cinematic_scene_prompt(
+        subject_action=str(body.get("subject_action") or ""),
+        camera_preset=str(body.get("camera_preset") or "slow_dolly_in"),
+        camera_override=str(body.get("camera_override") or ""),
+        lighting_env=str(body.get("lighting_env") or "warm tungsten streetlight cutting through cool blue night fog, wet pavement reflections, volumetric light beams"),
+        ambient_audio=str(body.get("ambient_audio") or "footsteps on concrete, soft wind, distant traffic, no background music"),
+        style_override=str(body.get("style_override") or ""),
+        negative_override=str(body.get("negative_override") or ""),
     )
 
 

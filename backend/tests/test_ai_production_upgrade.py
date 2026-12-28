@@ -116,3 +116,25 @@ def test_voice_agent_skips_pure_visual_camera_directions():
     assert res.ok is True
     assert res.output.get("tts_skipped") is True
     assert ctx.state["narration_path"] == ""
+
+
+def test_cinematic_prompt_builder_and_flow_music_policy():
+    from app.services.production_script import build_cinematic_scene_prompt
+
+    out = build_cinematic_scene_prompt(
+        subject_action="A weary Indian man in a dark rain-soaked wool coat slowly turns around on an empty railway platform.",
+        camera_preset="subtle_handheld_tracking",
+    )
+    assert "ARRI Alexa" in out["prompt"]
+    assert "35mm anamorphic lens" in out["prompt"]
+    assert "Subtle handheld tracking shot" in out["prompt"]
+    assert "One continuous unbroken take, no jump cuts" in out["prompt"]
+    assert "Natural ambient sound only" in out["prompt"]
+    assert "2D cartoon, anime, cel-shaded" in out["negative_prompt"]
+    assert out["tts_spoken"] is False
+
+    cat = {p.provider_id: p for p in get_provider_catalog(None)}
+    assert cat["lyria_4_api_paid"].status == "disabled_paid"
+    assert cat["lyria_4_api_paid"].requires_billing is True
+    assert cat["google_flow_music_web"].status == "manual_web_only"
+    assert cat["google_flow_music_web"].requires_billing is False

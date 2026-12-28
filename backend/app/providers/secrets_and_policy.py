@@ -12,6 +12,7 @@ from app.config import get_fernet, get_settings
 PAID_PROVIDER_IDS: frozenset[str] = frozenset({
     "gemini_image_paid",
     "gemini_video_paid",
+    "lyria_4_api_paid",
     "runway_api",
     "luma_api",
     "kling_api",

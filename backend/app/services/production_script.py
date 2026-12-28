@@ -68,6 +68,74 @@ def _infer_voice_role(speaker_raw: str) -> str:
     return "man"
 
 
+# Official CAIF Live-Action Photorealistic Cinema Template (ARRI Alexa 35mm Anamorphic)
+DEFAULT_CINEMATIC_STYLE = (
+    "Photorealistic live-action cinema, shot on ARRI Alexa with a 35mm anamorphic lens, "
+    "natural film grain, shallow depth of field, rich dynamic shadows, zero cartoon or 2D animation aesthetics."
+)
+DEFAULT_CINEMATIC_NEGATIVE = (
+    "2D cartoon, anime, cel-shaded, flat illustration, plastic skin, glossy CGI, "
+    "warped faces, rubbery motion, jittery frames, flickering textures."
+)
+CINEMATIC_CAMERA_PRESETS: dict[str, dict[str, str]] = {
+    "slow_dolly_in": {
+        "label": "Slow dolly-in",
+        "instruction": "Slow dolly-in. One continuous unbroken take, no jump cuts.",
+    },
+    "low_angle_static": {
+        "label": "Low-angle static shot",
+        "instruction": "Low-angle static shot. One continuous unbroken take, no jump cuts.",
+    },
+    "subtle_handheld_tracking": {
+        "label": "Subtle handheld tracking shot",
+        "instruction": "Subtle handheld tracking shot. One continuous unbroken take, no jump cuts.",
+    },
+}
+
+
+def build_cinematic_scene_prompt(
+    subject_action: str,
+    camera_preset: str = "slow_dolly_in",
+    camera_override: str = "",
+    lighting_env: str = "warm tungsten streetlight cutting through cool blue night fog, wet pavement reflections, volumetric light beams",
+    ambient_audio: str = "footsteps on concrete, soft wind, distant traffic, no background music",
+    style_override: str = "",
+    negative_override: str = "",
+) -> dict[str, Any]:
+    """Build a strict live-action photorealistic scene prompt separated from TTS dialogue."""
+    cam_key = (camera_preset or "slow_dolly_in").strip().lower()
+    preset = CINEMATIC_CAMERA_PRESETS.get(cam_key, CINEMATIC_CAMERA_PRESETS["slow_dolly_in"])
+    camera_line = (camera_override or "").strip() or preset["instruction"]
+    if "continuous unbroken take" not in camera_line.lower():
+        camera_line = f"{camera_line.rstrip('.')}. One continuous unbroken take, no jump cuts."
+    style_line = (style_override or "").strip() or DEFAULT_CINEMATIC_STYLE
+    neg_line = (negative_override or "").strip() or DEFAULT_CINEMATIC_NEGATIVE
+    subj_line = (subject_action or "").strip()
+    light_line = (lighting_env or "").strip()
+    audio_line = (ambient_audio or "").strip()
+
+    prompt_text = (
+        f"Style: {style_line}\n"
+        f"Subject & Action: {subj_line}\n"
+        f"Camera: {camera_line}\n"
+        f"Lighting & Environment: {light_line}\n"
+        f"Audio: Natural ambient sound only: {audio_line}.\n"
+        f"Negative: {neg_line}"
+    )
+    return {
+        "prompt": prompt_text,
+        "positive_prompt": (
+            f"{style_line} {subj_line} Camera: {camera_line} "
+            f"Lighting & Environment: {light_line}"
+        ).strip(),
+        "negative_prompt": neg_line,
+        "camera_preset": cam_key if cam_key in CINEMATIC_CAMERA_PRESETS else "custom",
+        "camera_instruction": camera_line,
+        "ambient_audio_direction": audio_line,
+        "tts_spoken": False,  # Strictly internal visual prompt — NEVER fed to TTS!
+    }
+
+
 def structure_production_script(
     raw_text: str,
     category: str = "horror",

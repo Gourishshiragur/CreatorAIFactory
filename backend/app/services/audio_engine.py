@@ -919,9 +919,9 @@ class AudioEngine:
 
         pad_tail = f",apad=whole_dur={target_duration:.2f}" if target_duration else ""
         if len(final_labels) == 1:
-            fgraph = f"{';'.join(parts)};{final_labels[0]}loudnorm=I=-14.0:TP=-1.0:LRA=9,alimiter=limit=0.89:attack=5:release=50{pad_tail}[out]"
+            fgraph = f"{';'.join(parts)};{final_labels[0]}loudnorm=I=-14.0:TP=-1.0:LRA=9,alimiter=limit=0.85:level=false:attack=5:release=50{pad_tail}[out]"
         else:
-            fgraph = f"{';'.join(parts)};{''.join(final_labels)}amix=inputs={len(final_labels)}:duration=longest:normalize=0:dropout_transition=2,loudnorm=I=-14.0:TP=-1.0:LRA=9,alimiter=limit=0.89:attack=5:release=50{pad_tail}[out]"
+            fgraph = f"{';'.join(parts)};{''.join(final_labels)}amix=inputs={len(final_labels)}:duration=longest:normalize=0:dropout_transition=2,loudnorm=I=-14.0:TP=-1.0:LRA=9,alimiter=limit=0.85:level=false:attack=5:release=50{pad_tail}[out]"
         cmd = [ffmpeg, "-y", "-loglevel", "warning", *inputs, "-filter_complex", fgraph, "-map", "[out]", "-ar", "44100", "-ac", "2"]
         if target_duration:
             cmd += ["-t", f"{target_duration:.2f}"]
