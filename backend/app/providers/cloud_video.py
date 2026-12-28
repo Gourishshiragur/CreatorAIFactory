@@ -19,6 +19,21 @@ REALISTIC_CINEMATIC_NEGATIVE = (
     "deformed face, extra limbs, distorted hands, overexposed, watermark, text overlay, subtitles"
 )
 
+# Dedicated stop-motion claymation negative prompt (distinct from 2D cartoon & flat CGI!)
+CLAYMATION_NEGATIVE_PROMPT = (
+    "2d cartoon, flat vector, anime, cel shaded, glossy plastic cgi, smooth unreal engine skin, "
+    "photorealistic human skin, slideshow, static still frame, blurry, deformed hands, extra fingers, "
+    "watermark, text overlay, subtitles, inconsistent character face, changing clothes"
+)
+
+CLAYMATION_STYLE_TOKENS = (
+    "handcrafted stop-motion 3D claymation film, Aardman and Laika inspired tactile plasticine clay, "
+    "subtle visible thumbprints and sculpting tool marks, matte warm clay shader with soft subsurface scattering, "
+    "expressive articulated eyes, sculpted eyebrows and mouth shapes, miniature handcrafted set props, "
+    "practical miniature softbox lighting, rich shadows, shallow depth of field tilt-shift lens, "
+    "authentic 12fps stepped stop-motion cadence"
+)
+
 
 class CloudVideoAdapter:
     """Modular adapter for legitimately free cloud-GPU & open-weight realistic video endpoints.
@@ -343,8 +358,13 @@ class CloudVideoAdapter:
         width: int = 1280,
         height: int = 720,
         fps: int = 24,
+        min_duration_sec: float | None = None,
+        is_preview: bool = False,
     ) -> dict[str, Any]:
-        """Normalize, stitch real cloud-rendered MP4 clips and mux CAIF's verified Hindi master audio."""
+        """Normalize, stitch real cloud-rendered MP4 clips and mux CAIF's verified Hindi master audio.
+
+        Never silently labels a short clip (below min_duration_sec) as a completed final film.
+        """
         cfg = get_settings()
         ffmpeg = cfg.resolve_ffmpeg()
         if not ffmpeg:
@@ -387,8 +407,19 @@ class CloudVideoAdapter:
             if proc.returncode != 0 or not stitched.is_file():
                 return {"ok": False, "error": f"Concat failed: {proc.stderr[-300:]}"}
 
+            # Check video duration BEFORE muxing so we flag any truncation of master audio honestly
+            ff = FFmpegService()
+            vid_probe = ff.probe(stitched)
+            vid_dur = float(vid_probe.get("duration_sec") or 0.0)
+            audio_dur = 0.0
+            audio_truncated = False
+
             # 3. Mux mastered Hindi dialogue + horror SFX track if supplied
             if master_audio_wav and Path(master_audio_wav).is_file():
+                aud_probe = ff.probe(Path(master_audio_wav))
+                audio_dur = float(aud_probe.get("duration_sec") or 0.0)
+                if audio_dur > vid_dur + 1.0:
+                    audio_truncated = True
                 cmd = [
                     ffmpeg, "-y", "-loglevel", "warning",
                     "-i", str(stitched), "-i", str(master_audio_wav),
@@ -402,15 +433,25 @@ class CloudVideoAdapter:
             if proc.returncode != 0 or not output_mp4.is_file():
                 return {"ok": False, "error": f"Final mux failed: {proc.stderr[-300:]}"}
 
-            ff = FFmpegService()
             probe = ff.probe(output_mp4)
+            actual_dur = float(probe.get("duration_sec") or 0.0)
             loudness = ff.measure_loudness(output_mp4) if probe.get("has_audio") else {"ok": False}
+            duration_shortfall = bool(
+                min_duration_sec is not None and actual_dur + 0.5 < float(min_duration_sec)
+            )
+            asset_role = "preview" if (is_preview or duration_shortfall) else "final"
             return {
                 "ok": bool(probe.get("ok") and probe.get("has_video")),
                 "provider": "cloud_video_assembled",
                 "clips_count": len(valid),
                 "output_path": str(output_mp4),
                 "size_bytes": output_mp4.stat().st_size,
+                "duration_sec": round(actual_dur, 3),
+                "audio_input_duration_sec": round(audio_dur, 3),
+                "audio_truncated": audio_truncated,
+                "min_duration_sec": float(min_duration_sec) if min_duration_sec is not None else None,
+                "duration_shortfall": duration_shortfall,
+                "asset_role": asset_role,
                 "ffprobe": probe,
                 "loudness": loudness,
             }
@@ -424,3 +465,127 @@ class CloudVideoAdapter:
                 temp_dir.rmdir()
             except OSError:
                 pass
+
+    def plan_claymation_production(
+        self,
+        prompt: str,
+        strategy: str = "auto",
+        mood: str = "mystery",
+        duration_sec: int = 16,
+        characters: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Build a character- & scene-continuous 3D Claymation production plan + honest engine route.
+
+        Never silently substitutes primitive Blender shapes when AI claymation generation is requested.
+        """
+        cfg = get_settings()
+        hf_token_set = bool((os.getenv("HF_TOKEN", "") or cfg.hf_token).strip())
+        colab_url = (os.getenv("COLAB_VIDEO_API_URL", "") or cfg.colab_video_api_url).strip()
+        ai_cloud_ready = hf_token_set or bool(colab_url)
+
+        char_bible = characters or [
+            {
+                "id": "char_lead",
+                "name": "Little Clay Boy",
+                "proportions": "1:3.5 stylized miniature stop-motion ratio, rounded shoulders, oversized expressive hands",
+                "clothing": "matte mustard-yellow knitted clay raincoat with wooden buttons, muddy boots",
+                "face_rig": "large glossy bead eyes, sculpted arched clay eyebrows, swappable clay mouth shapes",
+                "clay_signature": "subtle thumbprints on coat hem, matte terracotta skin with soft subsurface glow",
+            },
+            {
+                "id": "char_shadow",
+                "name": "Mysterious Doorway Shadow",
+                "proportions": "tall slender silhouette, slightly hunched handcrafted clay arms",
+                "clothing": "charcoal wool-textured clay cloak, warm rim-light halo",
+                "face_rig": "wide curious glowing clay eyes, subtle head-tilt expression",
+                "clay_signature": "rougher spatula-carved texture contrasting against lead character",
+            },
+        ]
+
+        # Build 4-beat emotional & camera continuity shots matching the prompt
+        mood_light = (
+            "cool rainy indigo moonlight with warm amber window spill, miniature puddle reflections, drifting mist"
+            if mood in ("horror", "mystery", "thriller")
+            else "warm golden softbox miniature daylight, soft bounced shadows, cozy crafted depth of field"
+        )
+        raw_prompt = (prompt or "").strip() or (
+            "A little clay boy walks through a rainy village at night, notices a mysterious glowing house, "
+            "his expression shifts from curiosity to fear, and the door slowly opens revealing a strange shadow."
+        )
+        shot_dur = max(3.0, min(5.0, round(float(duration_sec) / 4.0, 1)))
+        beats = [
+            ("Establishing Walk", "curious", "wide tracking dolly left-to-right, shallow tilt-shift DOF", "rain droplets glistening on miniature cobblestones, character trudging forward holding lantern"),
+            ("Discovery of Glowing House", "wonder_to_curiosity", "slow push-in over-the-shoulder shot", "warm amber glow spilling from crooked wooden door, eyebrows lift gently, head tilts"),
+            ("Fear Reaction Close-Up", "curiosity_to_fear", "intimate close-up, subtle handheld stop-motion shake", "eyes widen, sculpted eyebrows pinch upward, hand pulls back near chest, rain intensifies"),
+            ("Door Opens & Shadow Reveal", "fear_and_suspense", "low-angle reverse shot framing doorway", "door creaks open slowly revealing tall strange clay shadow reaching slightly outward, dramatic rim light"),
+        ]
+        scenes = []
+        for idx, (label, emotion, camera, action) in enumerate(beats, start=1):
+            anchor_note = (
+                "Start frame — generate hero keyframe first for I2V consistency."
+                if idx == 1
+                else f"Condition on last frame / character ref from Scene {idx - 1} to maintain identical clay face, raincoat & proportions."
+            )
+            scenes.append({
+                "scene_number": idx,
+                "title": label,
+                "duration_sec": shot_dur,
+                "emotion": emotion,
+                "camera": camera,
+                "characters_present": [c["name"] for c in char_bible[: (2 if idx == 4 else 1)]],
+                "continuity_anchor": anchor_note,
+                "positive_prompt": (
+                    f"{CLAYMATION_STYLE_TOKENS}. Story beat: {label}. {action}. "
+                    f"Characters: {char_bible[0]['name']} ({char_bible[0]['clothing']}; {char_bible[0]['face_rig']}). "
+                    f"Lighting: {mood_light}. Context: {raw_prompt[:280]}"
+                ),
+                "negative_prompt": CLAYMATION_NEGATIVE_PROMPT,
+            })
+
+        # Honest strategy routing (no silent downgrade!)
+        req_strat = (strategy or "auto").lower()
+        if req_strat == "local_blender_claymation":
+            selected = "local_blender_claymation"
+            status = "local_ready"
+            note = (
+                "User explicitly chose local Blender 5.3.1 stepped stop-motion engine. Runs locally at ₹0; "
+                "produces stylized rounded clay prototype characters (NOT Aardman/Laika sculpted texture or AI diffusion)."
+            )
+        elif ai_cloud_ready:
+            selected = req_strat if req_strat in ("ai_text_to_video", "ai_image_to_video", "hybrid") else "ai_image_to_video"
+            status = "free_cloud_available"
+            note = (
+                "Free cloud endpoint/token detected. Prefer Image-to-Video chaining (last-frame conditioning) "
+                "for maximum clay character face & outfit continuity across all 4 scenes."
+            )
+        else:
+            selected = "queue_waiting_ai_claymation"
+            status = "authentication_required"
+            note = (
+                "Requested genuine AI-generated tactile claymation (not flat cartoon or primitive shapes). "
+                "Local Intel UHD 620 cannot run diffusion video models, and HF_TOKEN is not yet configured. "
+                "Refusing to silently replace AI claymation with primitive Blender shapes! "
+                "Add a free read-only HF_TOKEN in Provider Management (no card) to unlock Lightricks/ltx-video-distilled ZeroGPU, "
+                "OR explicitly select `local_blender_claymation` for a stylized local prototype."
+            )
+
+        return {
+            "ok": True,
+            "requested_strategy": req_strat,
+            "selected_strategy": selected,
+            "status": status,
+            "style_distinct_from_cartoon": True,
+            "style_tokens": CLAYMATION_STYLE_TOKENS,
+            "negative_prompt": CLAYMATION_NEGATIVE_PROMPT,
+            "character_continuity_bible": char_bible,
+            "scenes": scenes,
+            "total_duration_sec": round(shot_dur * len(scenes), 1),
+            "ai_cloud_ready": ai_cloud_ready,
+            "local_blender_fallback_note": "Preserved as explicit opt-in alternative only — never substituted silently.",
+            "reason": note,
+            "limitations": [
+                "Free ZeroGPU quotas cap daily clip count (~2–10 short clips/day without paid credits).",
+                "Cross-scene clay face consistency works best with I2V reference chaining; minor drift is still possible.",
+                "Local Blender 5.3.1 fallback yields stepped primitive/rounded clay figures, not sculpted cinema claymation.",
+            ],
+        }

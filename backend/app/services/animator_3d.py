@@ -104,6 +104,14 @@ ENVIRONMENTS: dict[str, dict[str, Any]] = {
     "tech_datacenter": {"label": "Tech Data Center", "floor": (0.04, 0.08, 0.14), "prop": (0.06, 0.72, 0.84), "accent": (0.39, 0.40, 0.95), "pillar": (0.10, 0.18, 0.30)},
     "night_horror": {"label": "Night Horror Alley", "floor": (0.04, 0.04, 0.07), "prop": (0.68, 0.14, 0.22), "accent": (0.35, 0.15, 0.55), "pillar": (0.09, 0.09, 0.14)},
     "kids_park": {"label": "Kids Bright Park", "floor": (0.16, 0.48, 0.24), "prop": (1.0, 0.82, 0.22), "accent": (1.0, 0.44, 0.26), "pillar": (0.32, 0.68, 0.96)},
+    "claymation_studio": {"label": "Claymation Miniature Diorama", "floor": (0.48, 0.36, 0.25), "prop": (0.86, 0.42, 0.28), "accent": (0.96, 0.78, 0.42), "pillar": (0.38, 0.54, 0.40)},
+}
+
+# Hardware-aware Claymation presets calibrated for Intel i5-8350U / 16 GB RAM / Intel UHD 620 (no CUDA)
+CLAYMATION_QUALITY_PRESETS: dict[str, dict[str, Any]] = {
+    "draft_preview": {"label": "Draft Preview", "width": 480, "height": 270, "frame_step": 3, "fps": 24, "samples": 1, "engine": "BLENDER_WORKBENCH"},
+    "balanced": {"label": "Balanced (Recommended)", "width": 640, "height": 360, "frame_step": 2, "fps": 24, "samples": 1, "engine": "BLENDER_WORKBENCH"},
+    "high_quality": {"label": "High Quality (Slower CPU)", "width": 854, "height": 480, "frame_step": 2, "fps": 24, "samples": 1, "engine": "BLENDER_WORKBENCH"},
 }
 
 CHARACTER_PRESETS: dict[str, dict[str, Any]] = {
@@ -685,3 +693,279 @@ bpy.ops.render.render(animation=True)
         sw_res["fallback_used"] = True
         sw_res["blender_error"] = blender_error
         return sw_res
+
+    def render_claymation_preview(
+        self,
+        output_mp4: Path,
+        script_path: Path,
+        duration_sec: int = 5,
+        quality_preset: str = "balanced",
+        mood: str = "kids",
+        audio_path: Path | None = None,
+        scene_variant: str = "establishing",
+    ) -> dict[str, Any]:
+        """Render an optional stop-motion Claymation 3D preview via Blender 5.3.1 (CPU/UHD-620 tuned)."""
+        import shutil
+        cfg = get_settings()
+        blender = cfg.resolve_blender()
+        ffmpeg = cfg.resolve_ffmpeg()
+        if not blender or not ffmpeg:
+            return {"ok": False, "error": f"Blender ({bool(blender)}) or FFmpeg ({bool(ffmpeg)}) unavailable."}
+        preset = CLAYMATION_QUALITY_PRESETS.get(quality_preset, CLAYMATION_QUALITY_PRESETS["balanced"])
+        w, h = preset["width"], preset["height"]
+        fstep = preset["frame_step"]
+        fps = preset["fps"]
+        total_frames = max(12, int(duration_sec * fps))
+        frames_dir = output_mp4.parent / f"_clay_frames_{output_mp4.stem}"
+        frames_dir.mkdir(parents=True, exist_ok=True)
+        script_path.parent.mkdir(parents=True, exist_ok=True)
+        output_mp4.parent.mkdir(parents=True, exist_ok=True)
+
+        if mood == "horror":
+            palette = ((0.20, 0.16, 0.24), (0.58, 0.20, 0.24), (0.85, 0.72, 0.56))
+        elif scene_variant == "journey":
+            palette = ((0.38, 0.52, 0.34), (0.86, 0.42, 0.28), (0.96, 0.78, 0.42))
+        elif scene_variant == "farewell":
+            palette = ((0.64, 0.46, 0.36), (0.86, 0.42, 0.28), (0.96, 0.78, 0.42))
+        else:
+            palette = ((0.48, 0.36, 0.25), (0.86, 0.42, 0.28), (0.96, 0.78, 0.42))
+
+        if scene_variant == "journey":
+            cam_dist, cam_z, cam_ang0, cam_ang1, pitch_deg = 5.4, 1.85, -0.55, 0.42, 83
+            hero_expr = "( -1.1 + 2.2 * (f / float(TOTAL_FRAMES)), 0.15 * math.sin(phase * 1.4), abs(math.sin(phase * 1.35)) * 0.36 )"
+        elif scene_variant == "farewell":
+            cam_dist, cam_z, cam_ang0, cam_ang1, pitch_deg = 3.8, 1.75, 0.18, -0.18, 86
+            hero_expr = "( 0.12 * math.sin(phase * 0.7), -0.1, abs(math.sin(phase * 0.9)) * 0.16 )"
+        else:
+            cam_dist, cam_z, cam_ang0, cam_ang1, pitch_deg = 6.8, 2.25, -0.35, 0.32, 80
+            hero_expr = "( 0.28 * math.sin(phase * 0.9), 0.0, abs(math.sin(phase)) * 0.28 )"
+
+        bg_col = (
+            (0.14, 0.12, 0.20) if mood == "horror"
+            else ((0.76, 0.56, 0.46) if scene_variant == "farewell" else ((0.46, 0.70, 0.86) if scene_variant == "journey" else (0.52, 0.66, 0.78)))
+        )
+
+        bpy_code = f'''# CAIF Optional Claymation Style — Blender 5.3.1 bpy (Stop-Motion Stepped, variant={scene_variant})
+import bpy, math, os
+TOTAL_FRAMES = {total_frames}
+frames_dir = r"{str(frames_dir.resolve())}"
+os.makedirs(frames_dir, exist_ok=True)
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.frame_start = 1
+scene.frame_end = {total_frames}
+scene.frame_step = {fstep}
+scene.render.fps = {fps}
+scene.render.resolution_x = {w}
+scene.render.resolution_y = {h}
+scene.render.resolution_percentage = 100
+scene.render.engine = 'BLENDER_WORKBENCH'
+scene.display.shading.light = 'STUDIO'
+scene.display.shading.color_type = 'MATERIAL'
+scene.display.shading.background_type = 'VIEWPORT'
+scene.display.shading.background_color = {bg_col}
+scene.display.shading.show_shadows = True
+scene.display.shading.show_cavity = True
+scene.render.image_settings.file_format = 'PNG'
+scene.render.filepath = r"{str(frames_dir.resolve() / 'frame_')}"
+
+def clay_mat(name, rgb):
+    m = bpy.data.materials.new(name)
+    m.diffuse_color = (*rgb, 1.0)
+    m.roughness = 0.85
+    return m
+
+m_ground = clay_mat("ClayGround", {palette[0]})
+m_body = clay_mat("ClayBody", {palette[1]})
+m_head = clay_mat("ClaySkin", {palette[2]})
+m_eye = clay_mat("ClayEye", (0.05, 0.05, 0.06))
+m_tree = clay_mat("ClaySage", (0.34, 0.56, 0.36))
+m_trunk = clay_mat("ClayBark", (0.36, 0.23, 0.14))
+m_prop = clay_mat("ClaySun", (0.98, 0.82, 0.28))
+
+# Soft miniature clay hill ground
+bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=7.5, location=(0, 0, -7.2))
+gnd = bpy.context.active_object
+gnd.data.materials.append(m_ground)
+bpy.ops.object.shade_smooth()
+
+# Clay hero character (rounded, hand-sculpted stop-motion wobble — consistent across all scenes!)
+bpy.ops.object.empty_add(type='PLAIN_AXES', location=(0, 0, 0))
+hero = bpy.context.active_object
+bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=0.62, location=(0, 0, 0.92))
+body = bpy.context.active_object; body.scale = (0.95, 0.82, 1.15); body.data.materials.append(m_body); body.parent = hero
+bpy.ops.object.shade_smooth()
+bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=0.46, location=(0, 0, 1.88))
+head = bpy.context.active_object; head.data.materials.append(m_head); head.parent = hero
+bpy.ops.object.shade_smooth()
+for ex in (-0.17, 0.17):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.07, location=(ex, -0.41, 1.94))
+    eye = bpy.context.active_object; eye.data.materials.append(m_eye); eye.parent = hero
+arms = []
+for ax in (-0.72, 0.72):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.22, location=(ax, 0, 1.05))
+    arm = bpy.context.active_object; arm.scale = (0.7, 0.7, 1.8); arm.data.materials.append(m_body); arm.parent = hero
+    bpy.ops.object.shade_smooth()
+    arms.append(arm)
+
+# Miniature clay trees & scene-specific props
+tree_sets = {{
+    "establishing": [(-2.4, 2.2, 1.1), (2.5, 1.9, 0.95), (-1.4, 3.6, 0.8)],
+    "journey": [(-3.0, 2.4, 1.2), (0.0, 3.5, 0.95), (2.8, 2.0, 1.15)],
+    "farewell": [(-2.1, 2.8, 1.05), (2.0, 2.6, 1.0)],
+}}
+for tx, ty, sc in tree_sets.get("{scene_variant}", tree_sets["establishing"]):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.18*sc, depth=1.1*sc, location=(tx, ty, 0.55*sc))
+    tr = bpy.context.active_object; tr.data.materials.append(m_trunk)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.68*sc, location=(tx, ty, 1.4*sc))
+    lf = bpy.context.active_object; lf.data.materials.append(m_tree); bpy.ops.object.shade_smooth()
+
+if "{scene_variant}" == "journey":
+    # Little clay stepping stones along the path
+    for sx in (-1.5, -0.5, 0.5, 1.5):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.35, depth=0.1, location=(sx, -0.2, 0.06))
+        st = bpy.context.active_object; st.data.materials.append(m_prop)
+elif "{scene_variant}" == "farewell":
+    # Warm clay sunset lantern orb behind the hero
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.85, location=(0.0, 4.4, 2.5))
+    sun = bpy.context.active_object; sun.data.materials.append(m_prop); bpy.ops.object.shade_smooth()
+
+# Stepped stop-motion bounce & wobble (CONSTANT interpolation = authentic claymation feel!)
+for f in range(1, {total_frames} + 1, 4):
+    phase = f / 12.0
+    hero.location = {hero_expr}
+    hero.rotation_euler = (0.04 * math.sin(phase * 1.7), 0.05 * math.cos(phase * 1.3), 0.14 * math.sin(phase * 0.8))
+    sq = 1.0 - 0.12 * abs(math.sin(phase))
+    hero.scale = (1.0 / math.sqrt(sq), 1.0 / math.sqrt(sq), sq)
+    hero.keyframe_insert(data_path='location', frame=f)
+    hero.keyframe_insert(data_path='rotation_euler', frame=f)
+    hero.keyframe_insert(data_path='scale', frame=f)
+    if "{scene_variant}" == "farewell":
+        arms[1].rotation_euler = (0.0, -2.1 + 0.45 * math.sin(phase * 2.2), 0.0)
+        arms[1].keyframe_insert(data_path='rotation_euler', frame=f)
+if hero.animation_data and hero.animation_data.action:
+    for fcu in getattr(hero.animation_data.action, 'fcurves', []):
+        for kp in fcu.keyframe_points:
+            kp.interpolation = 'CONSTANT'
+
+# Scene-specific studio camera move
+bpy.ops.object.camera_add(location=(0, -{cam_dist}, {cam_z}))
+cam = bpy.context.active_object
+scene.camera = cam
+for f in (1, {total_frames}):
+    ang = {cam_ang0} if f == 1 else {cam_ang1}
+    cam.location = ({cam_dist} * math.sin(ang), -{cam_dist} * math.cos(ang), {cam_z})
+    cam.rotation_euler = (math.radians({pitch_deg}), 0.0, ang)
+    cam.keyframe_insert(data_path='location', frame=f)
+    cam.keyframe_insert(data_path='rotation_euler', frame=f)
+
+bpy.ops.render.render(animation=True)
+'''
+        script_path.write_text(bpy_code, encoding="utf-8")
+        try:
+            proc = subprocess.run([blender, "--background", "--python", str(script_path)], capture_output=True, text=True, timeout=180)
+            pngs = sorted(frames_dir.glob("frame_*.png"))
+            if proc.returncode != 0 or not pngs:
+                return {"ok": False, "error": f"Blender claymation render failed: {proc.stderr[-300:]}"}
+            # Encode PNG sequence (held smoothly across frame_step) into playable 24fps MP4
+            eff_fps = max(1, round(fps / fstep))
+            cmd = [
+                ffmpeg, "-y", "-loglevel", "warning",
+                "-framerate", str(eff_fps), "-pattern_type", "glob", "-i", str((frames_dir / "frame_*.png").resolve()),
+            ]
+            # Windows ffmpeg builds sometimes don't support -pattern_type glob -> use concat file!
+            list_txt = frames_dir / "list.txt"
+            dur_per = 1.0 / eff_fps
+            list_txt.write_text("\n".join(f"file '{p.resolve().as_posix()}'\nduration {dur_per:.4f}" for p in pngs) + f"\nfile '{pngs[-1].resolve().as_posix()}'\n", encoding="utf-8")
+            cmd = [ffmpeg, "-y", "-loglevel", "warning", "-f", "concat", "-safe", "0", "-i", str(list_txt)]
+            if audio_path and Path(audio_path).is_file():
+                cmd += ["-i", str(audio_path), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-shortest"]
+            cmd += ["-vf", f"fps={fps},format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-movflags", "+faststart", str(output_mp4)]
+            enc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+            if enc.returncode != 0 or not output_mp4.is_file():
+                return {"ok": False, "error": f"FFmpeg encode failed: {enc.stderr[-300:]}"}
+            return {
+                "ok": True,
+                "style": "claymation",
+                "quality_preset": quality_preset,
+                "backend": "blender_bpy_claymation",
+                "frames_rendered": len(pngs),
+                "width": w,
+                "height": h,
+                "fps": fps,
+                "output_mp4": str(output_mp4),
+                "script_path": str(script_path),
+                "size_bytes": output_mp4.stat().st_size,
+            }
+        finally:
+            if frames_dir.exists():
+                shutil.rmtree(frames_dir, ignore_errors=True)
+
+    def render_claymation_story(
+        self,
+        output_mp4: Path,
+        work_dir: Path,
+        quality_preset: str = "balanced",
+        mood: str = "kids",
+        audio_path: Path | None = None,
+    ) -> dict[str, Any]:
+        """Render a complete 3-scene short Claymation story with crossfades, camera changes,
+        consistent hero character, audio & FFmpeg final export."""
+        import shutil
+        cfg = get_settings()
+        ffmpeg = cfg.resolve_ffmpeg()
+        if not ffmpeg:
+            return {"ok": False, "error": "FFmpeg unavailable."}
+        work_dir.mkdir(parents=True, exist_ok=True)
+        scene_defs = [
+            ("scene_01_open", 5, "establishing"),
+            ("scene_02_bounce", 5, "journey"),
+            ("scene_03_farewell", 5, "farewell"),
+        ]
+        clips: list[Path] = []
+        for sname, sdur, svariant in scene_defs:
+            clip_mp4 = work_dir / f"{sname}.mp4"
+            sc_py = work_dir / f"{sname}.py"
+            r = self.render_claymation_preview(
+                output_mp4=clip_mp4, script_path=sc_py, duration_sec=sdur,
+                quality_preset=quality_preset, mood=mood, audio_path=None,
+                scene_variant=svariant,
+            )
+            if not r.get("ok"):
+                return {"ok": False, "error": f"Claymation {sname} failed: {r.get('error')}"}
+            clips.append(clip_mp4)
+
+        # Stitch 3 scenes with smooth 0.5s xfade transitions (total ~14.0s)
+        output_mp4.parent.mkdir(parents=True, exist_ok=True)
+        xf_filter = (
+            "[0:v][1:v]xfade=transition=fade:duration=0.5:offset=4.5[v01];"
+            "[v01][2:v]xfade=transition=slideleft:duration=0.5:offset=9.0[vout]"
+        )
+        cmd = [ffmpeg, "-y", "-loglevel", "warning", "-i", str(clips[0]), "-i", str(clips[1]), "-i", str(clips[2])]
+        if audio_path and Path(audio_path).is_file():
+            cmd += [
+                "-i", str(audio_path),
+                "-filter_complex", xf_filter,
+                "-map", "[vout]", "-map", "3:a:0",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
+                "-shortest", "-movflags", "+faststart", str(output_mp4),
+            ]
+        else:
+            cmd += [
+                "-filter_complex", xf_filter, "-map", "[vout]",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart", str(output_mp4),
+            ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        if proc.returncode != 0 or not output_mp4.is_file():
+            return {"ok": False, "error": f"Claymation assembly failed: {proc.stderr[-300:]}"}
+        return {
+            "ok": True,
+            "style": "claymation_multiscene_story",
+            "scenes_rendered": len(clips),
+            "transitions": ["fade_0.5s", "slideleft_0.5s"],
+            "quality_preset": quality_preset,
+            "output_mp4": str(output_mp4),
+            "size_bytes": output_mp4.stat().st_size,
+        }

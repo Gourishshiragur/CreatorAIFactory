@@ -538,7 +538,9 @@ def test_full_3d_video_director_workflow(client: TestClient):
         "category": "technology",
         "language": "en",
         "format_profile": "youtube_short",
+        "duration_mode": "custom_exact",
         "duration_target_sec": 6,
+        "min_duration_sec": 6,
         "animation_mode": "3d_blender",
         "auto_produce": True,
     })

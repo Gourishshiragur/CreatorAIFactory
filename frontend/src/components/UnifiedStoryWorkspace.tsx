@@ -35,6 +35,7 @@ const STYLE_OPTIONS = [
   { id: 'noir_amber', label: 'Noir Amber Mystery' },
   { id: 'warm_sunset', label: 'Warm Emotional' },
   { id: 'bold_sunrise', label: 'Bold Motivational' },
+  { id: 'claymation', label: 'Clay Animation / Claymation (Optional)' },
 ];
 
 const STAGE_DEFS = [
@@ -90,7 +91,7 @@ export function UnifiedStoryWorkspace({
   const [screenplay, setScreenplay] = useState('');
   const [category, setCategory] = useState('horror');
   const [style, setStyle] = useState('auto');
-  const [language, setLanguage] = useState('en');
+  const [language, setLanguage] = useState('hi');
   const [audience, setAudience] = useState('General Adults / Horror Fans');
   const [formatProfile, setFormatProfile] = useState<'youtube_long' | 'youtube_short' | 'instagram_reel'>('youtube_long');
   const [durationMode, setDurationMode] = useState<'ai_decide' | 'custom_exact'>('ai_decide');
@@ -102,7 +103,7 @@ export function UnifiedStoryWorkspace({
 
   // Expandable Advanced Production Settings (autonomous defaults pre-selected!)
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [engine, setEngine] = useState<'ai_video_cloud' | 'blender_bpy' | '2d_procedural'>('ai_video_cloud');
+  const [engine, setEngine] = useState<'auto_best_quality' | 'ai_video_cloud' | 'blender_bpy' | '2d_procedural'>('auto_best_quality');
   const [characterName, setCharacterName] = useState('Detective Vera');
   const [environment, setEnvironment] = useState('night_horror');
   const [musicMood, setMusicMood] = useState('auto');
@@ -115,6 +116,7 @@ export function UnifiedStoryWorkspace({
   const [toolError, setToolError] = useState('');
   const [toolErrorCode, setToolErrorCode] = useState<number | null>(null);
   const [sapiVoices, setSapiVoices] = useState<any[]>([]);
+  const [voiceInfo, setVoiceInfo] = useState<any>(null);
   const [previewAudioUrl, setPreviewAudioUrl] = useState('');
 
   // Planning, storyboard, job & transparency state
@@ -138,6 +140,7 @@ export function UnifiedStoryWorkspace({
     try {
       const [st, v] = await Promise.all([api.animationStatus(refresh), api.voices().catch(() => ({ sapi5_voices: [] }))]);
       setToolStatus(st);
+      setVoiceInfo(v);
       setSapiVoices(v.sapi5_voices || []);
     } catch (e: any) {
       setToolStatus(null);
@@ -324,7 +327,7 @@ export function UnifiedStoryWorkspace({
     setBusyAction('audio'); setErr('');
     try {
       let r: any;
-      if (kind === 'tts') r = await api.tts({ text: (brief || title).slice(0, 220), voice_hint: voiceHint });
+      if (kind === 'tts') r = await api.tts({ text: (language === 'hi' ? 'नमस्ते, प्लेटफॉर्म नंबर शून्य पर काली ट्रेन आ रही है।' : (brief || title).slice(0, 220)), voice_hint: voiceHint, language, voice_role: 'man' });
       else if (kind === 'music') r = await api.music({ mood: musicMood === 'auto' ? defaultMusicForCategory(category) : musicMood, duration_sec: 8 });
       else r = await api.sfx({ kind: sfxKind === 'auto' ? 'whoosh' : sfxKind });
       if (r?.asset?.url) setPreviewAudioUrl(r.asset.url);
@@ -340,31 +343,47 @@ export function UnifiedStoryWorkspace({
   };
 
   const plannedTotalSec = scenes.reduce((acc, s) => acc + (Number(s.duration_sec) || 0), 0);
-  const hasNativeVoice = language === 'en' ? sapiVoices.length > 0 : sapiVoices.some((v) => String(v.culture || '').toLowerCase().includes(language === 'hi' ? 'hi-in' : 'kn-in'));
+  const hasNativeVoice =
+    language === 'hi'
+      ? Boolean(voiceInfo?.hindi_voice_ready)
+      : language === 'en'
+        ? sapiVoices.length > 0
+        : sapiVoices.some((v) => String(v.culture || '').toLowerCase().includes('kn-in'));
   const resolvedMusic = musicMood === 'auto' ? defaultMusicForCategory(category) : musicMood;
 
   const getStageState = (stageId: string): string => {
-    if (stageId === 'strategy') return plan || title ? 'READY' : 'PENDING';
-    if (stageId === 'screenplay') return screenplay.trim() || scriptNote ? 'DONE' : (brief.trim() ? 'READY' : 'PENDING');
-    if (stageId === 'duration') return plan ? 'DONE' : 'PENDING';
-    if (stageId === 'storyboard') return scenes.length > 0 ? 'DONE' : 'PENDING';
-    if (stageId === 'continuity') return characterName ? 'READY' : 'PENDING';
-    if (stageId === 'engine') return engine === 'blender_bpy' ? (toolStatus?.blender_installed ? 'READY' : 'BLOCKED') : 'READY';
-    if (stageId === 'voice') return hasNativeVoice ? 'READY' : 'WARN';
-    if (stageId === 'audio') return toolStatus?.ffmpeg_installed ? 'READY' : 'BLOCKED';
+    if (stageId === 'strategy') return plan ? 'DONE' : 'NOT_RUN';
+    if (stageId === 'screenplay') return screenplay.trim() || scriptNote ? 'DONE' : 'NOT_RUN';
+    if (stageId === 'duration') return plan ? 'DONE' : 'NOT_RUN';
+    if (stageId === 'storyboard') return scenes.length > 0 ? 'DONE' : 'NOT_RUN';
+    if (stageId === 'continuity') return jobState?.scenes?.length ? 'DONE' : 'NOT_RUN';
+    if (stageId === 'engine') {
+      if (jobState?.status === 'running') return 'RUNNING';
+      if (jobState?.status === 'completed') return 'DONE';
+      if (jobState?.status === 'failed') return 'FAILED';
+      return engine === 'blender_bpy' && !toolStatus?.blender_installed ? 'BLOCKED' : 'NOT_RUN';
+    }
+    if (stageId === 'voice') {
+      if (!hasNativeVoice) return 'BLOCKED';
+      return jobState?.audio_generated ? 'DONE' : 'NOT_RUN';
+    }
+    if (stageId === 'audio') {
+      if (!toolStatus?.ffmpeg_installed) return 'BLOCKED';
+      return jobState?.audio_generated ? 'DONE' : 'NOT_RUN';
+    }
     if (stageId === 'render') {
-      if (!jobState) return 'PENDING';
+      if (!jobState) return 'NOT_RUN';
       if (jobState.status === 'running') return 'RUNNING';
       if (jobState.status === 'completed') return 'COMPLETED';
       if (jobState.status === 'qa_failed') return 'QA_FAILED';
       if (['failed', 'cancelled'].includes(jobState.status)) return jobState.status.toUpperCase();
-      return 'PENDING';
+      return 'NOT_RUN';
     }
     if (stageId === 'qa') {
-      if (!jobState?.qa) return 'PENDING';
+      if (!jobState?.qa) return 'NOT_RUN';
       return jobState.qa.passed ? 'PASSED' : 'QA_FAILED';
     }
-    return 'PENDING';
+    return 'NOT_RUN';
   };
 
   return (
@@ -510,9 +529,10 @@ export function UnifiedStoryWorkspace({
               <div className="grid-3 mt">
                 <label className="field">Animation Engine
                   <select className="select" value={engine} onChange={(e) => setEngine(e.target.value as any)}>
-                    <option value="ai_video_cloud">Autonomous AI Video — Free ZeroGPU LTX-Video (Default)</option>
-                    <option value="blender_bpy">Blender 3D Local Layout (Explicit)</option>
-                    <option value="2d_procedural">2D Procedural Rig (Explicit)</option>
+                    <option value="auto_best_quality">Auto Best Quality: AI Video → 3D Blender → 2D Procedural (Default)</option>
+                    <option value="ai_video_cloud">AI Video Only — Free ZeroGPU LTX-Video</option>
+                    <option value="blender_bpy">Blender 3D Only (blender_bpy)</option>
+                    <option value="2d_procedural">2D Procedural Rig Only</option>
                   </select>
                 </label>
                 <label className="field">Character Rig Preset
@@ -604,9 +624,19 @@ export function UnifiedStoryWorkspace({
         {notice && <div className="alert ok mt">{notice}</div>}
         {err && <div className="alert err mt">{err}</div>}
         {scriptNote && <div className="muted mt" style={{ fontSize: 12 }}>{scriptNote}</div>}
-        {!hasNativeVoice && language !== 'en' && (
+        {language === 'hi' && voiceInfo?.hindi_voice_ready && (
+          <div className="alert ok mt">
+            <strong>{voiceInfo.hindi_voice_status || 'Hindi Voice: Ready — Piper ONNX'}</strong> · Models: {(voiceInfo.piper_hindi_voices || []).map((v: any) => v.name).join(', ')} (man, announcer, girl, supernatural whisper).
+          </div>
+        )}
+        {language === 'hi' && voiceInfo && !voiceInfo.hindi_voice_ready && (
+          <div className="alert err mt">
+            <strong>{voiceInfo.hindi_voice_status || `Hindi Voice: Unavailable — ${voiceInfo.hindi_voice_reason || 'Piper Hindi not ready'}`}</strong>. English TTS will never be substituted for Hindi dialogue.
+          </div>
+        )}
+        {!hasNativeVoice && language === 'kn' && (
           <div className="alert mt" style={{ borderColor: 'rgba(245,158,11,0.45)', color: '#fbbf24' }}>
-            <strong>Voice Notice:</strong> No native <code>{language.toUpperCase()}</code> desktop SAPI5 voice is installed on this Windows PC. Videos will use synchronized music/SFX without pretending English TTS is {language.toUpperCase()} dialogue. See <strong>Provider Management</strong> for MIT-licensed <code>Piper TTS Hindi (hi_IN ONNX)</code>.
+            <strong>Voice Notice:</strong> No verified native Kannada (<code>KN</code>) TTS voice is installed locally yet. Videos will use synchronized music/SFX without pretending English TTS is Kannada dialogue.
           </div>
         )}
       </div>

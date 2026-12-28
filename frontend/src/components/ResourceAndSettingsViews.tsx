@@ -7,16 +7,29 @@ export function ResourceManagerView() {
   const [res, setRes] = useState<any>(null);
   const [tools, setTools] = useState<any>(null);
   const [toolReg, setToolReg] = useState<any>(null);
+  const [hybridBench, setHybridBench] = useState<any>(null);
+  const [hybridStatus, setHybridStatus] = useState<any>(null);
+  const [adaptive, setAdaptive] = useState<any>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (refresh = false) => {
     setBusy(true);
     try {
-      const [r, t, tr] = await Promise.all([api.resources(), api.animationStatus(refresh), api.tools()]);
+      const [r, t, tr, hb, hs, ad] = await Promise.all([
+        api.resources(),
+        api.animationStatus(refresh),
+        api.tools(),
+        api.hybridBenchmark(refresh).catch(() => null),
+        api.hybridStatus(refresh).catch(() => null),
+        api.adaptiveDecision({ job_type: 'full_production', animation_mode: 'auto_best_quality', duration_sec: 120, live_probe: refresh }).catch(() => null),
+      ]);
       setRes(r);
       setTools(t);
       setToolReg(tr);
+      if (hb) setHybridBench(hb);
+      if (hs) setHybridStatus(hs);
+      if (ad) setAdaptive(ad);
     } catch (e: any) {
       setMsg(e?.message || 'Unable to load hardware & tool diagnostics.');
     } finally {
@@ -158,6 +171,85 @@ export function ResourceManagerView() {
           </div>
         </div>
       )}
+      {adaptive && (
+        <div className="card mt" style={{ borderColor: adaptive.paused_for_safety ? '#f59e0b' : '#22c55e' }}>
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <h3 style={{ margin: 0 }}>Adaptive Compute Manager Decision (Pre-Flight Protection)</h3>
+            <div className="row" style={{ gap: 6 }}>
+              <span className="badge info">Demand: {adaptive.demand?.demand_class}</span>
+              <span className={`badge ${adaptive.execution_mode === 'local_cpu' || adaptive.execution_mode === 'free_cloud_compute' ? 'ok' : 'warn'}`}>Mode: {adaptive.execution_mode}</span>
+              <span className={`badge ${adaptive.cloud_auth_configured ? 'ok' : 'warn'}`}>{adaptive.cloud_auth_configured ? 'Cloud Auth Ready' : 'HF_TOKEN Missing'}</span>
+            </div>
+          </div>
+          <p className="mt" style={{ marginBottom: 4, fontSize: 12.5 }}>{adaptive.user_message}</p>
+          <div className="muted" style={{ fontSize: 11.5 }}>
+            Hysteresis Thresholds: pause &lt; {adaptive.thresholds?.pause_ram_mb} MB · resume &gt; {adaptive.thresholds?.resume_ram_mb} MB · min disk {adaptive.thresholds?.min_free_disk_gb} GB ·
+            Switching Reason: <code>{adaptive.switch_reason}</code> · Paid Activated: <strong>{adaptive.paid_service_activated ? 'YES' : 'NO (₹0)'}</strong>
+          </div>
+        </div>
+      )}
+      {hybridBench && (
+        <div className="card mt">
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <h3>Autonomous Hybrid Animation Workloads &amp; ₹0 Budget</h3>
+            <div className="row" style={{ gap: 6 }}>
+              <span className="badge ok">Actual Cost: ₹{hybridBench.budget_policy?.actual_cost_inr ?? 0}</span>
+              <span className="badge info">Paid Blocked: {hybridBench.budget_policy?.blocked_provider_count ?? 0}</span>
+              {hybridBench.ffmpeg_encode_fps_est && <span className="badge ok">FFmpeg H.264: ~{hybridBench.ffmpeg_encode_fps_est} fps</span>}
+            </div>
+          </div>
+          <div className="table-wrap mt">
+            <table>
+              <thead><tr><th>Workload</th><th>Local?</th><th>Quality Tier</th><th>Status</th><th>Notes</th></tr></thead>
+              <tbody>
+                {(hybridBench.workloads || []).map((w: any) => (
+                  <tr key={w.workload}>
+                    <td><strong>{w.label}</strong></td>
+                    <td>{w.runs_locally ? <span className="badge ok">Yes</span> : <span className="badge warn">Cloud</span>}</td>
+                    <td className="muted" style={{ fontSize: 11.5 }}>{w.quality_tier}</td>
+                    <td>
+                      <span className={`badge ${w.status === 'local_ready' ? 'ok' : (w.status === 'gpu_unavailable' ? 'danger' : 'warn')}`}>
+                        {w.status === 'local_ready' ? 'Local resource ready' : (w.status === 'gpu_unavailable' ? 'GPU unavailable' : 'Authentication required')}
+                      </span>
+                    </td>
+                    <td className="muted" style={{ fontSize: 11.5 }}>{w.notes}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {hybridStatus?.resources && (
+        <div className="card mt">
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <h3>Free Cloud GPU, Inference &amp; Human-Character Resources</h3>
+            <button className="btn sm" disabled={busy} onClick={() => load(true)}>Probe Live Cloud Status</button>
+          </div>
+          <div className="table-wrap mt">
+            <table>
+              <thead><tr><th>Resource</th><th>GPU / Limits</th><th>Auto?</th><th>License</th><th>Status</th></tr></thead>
+              <tbody>
+                {hybridStatus.resources.map((c: any) => (
+                  <tr key={c.id}>
+                    <td><strong>{c.name}</strong><div className="muted" style={{ fontSize: 11 }}>{c.notes}</div></td>
+                    <td className="muted" style={{ fontSize: 11.5 }}>{c.gpu}<div style={{ fontSize: 10.5 }}>{c.session_limits}</div></td>
+                    <td>{c.unattended_automation ? <span className="badge ok">Yes</span> : <span className="badge warn">Manual</span>}</td>
+                    <td className="muted" style={{ fontSize: 11 }}>{c.license}</td>
+                    <td>
+                      <span className={`badge ${c.status === 'free_cloud_available' ? 'ok' : (c.status === 'resource_temporarily_exhausted' ? 'danger' : 'warn')}`}>
+                        {c.status_label}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {toolReg?.tools && (
         <div className="card mt">
           <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -209,7 +301,7 @@ export function ResourceManagerView() {
 export function SettingsView({ overview, onRefresh }: { overview: OverviewData | null; onRefresh: () => void }) {
   const ws: any = overview?.workspace;
   const [name, setName] = useState(ws?.name || 'Creator AI Factory');
-  const [lang, setLang] = useState(ws?.default_language || 'en');
+  const [lang, setLang] = useState(ws?.default_language || 'hi');
   const [dailyLimit, setDailyLimit] = useState<number>(ws?.daily_publish_limit || 2);
   const [autoProd, setAutoProd] = useState<boolean>(ws?.autonomous_production_enabled ?? true);
   const [autoPub, setAutoPub] = useState<boolean>(ws?.auto_publish_enabled ?? false);
@@ -219,7 +311,7 @@ export function SettingsView({ overview, onRefresh }: { overview: OverviewData |
   useEffect(() => {
     if (!ws) return;
     setName(ws.name || 'Creator AI Factory');
-    setLang(ws.default_language || 'en');
+    setLang(ws.default_language || 'hi');
     setDailyLimit(ws.daily_publish_limit || 2);
     setAutoProd(ws.autonomous_production_enabled ?? true);
     setAutoPub(ws.auto_publish_enabled ?? false);

@@ -221,6 +221,7 @@ class QualityAssuranceService:
                 "missing video stream",
                 "missing audio track",
                 "effectively silent",
+                "too quiet for mastered dialogue",
                 "below required minimum",
                 "renderer mismatch",
                 "script language check failed",

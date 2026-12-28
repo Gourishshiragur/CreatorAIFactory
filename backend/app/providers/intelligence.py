@@ -43,6 +43,54 @@ EXTRA_LOCAL_CANDIDATES: list[dict[str, Any]] = [
     {"provider_id": "sinsy_musicxml", "name": "Sinsy MusicXML SVS (Score Ready)", "capability": "singing", "tier": "local_oss", "requires_billing": False, "status": "not_configured", "execution_location": "LOCAL", "languages": ["en", "ja", "zh"], "quality": 66.0},
 ]
 
+DISCOVERY_GITHUB_REPOS: list[dict[str, Any]] = [
+    {"repo": "ilPez00/Free-LLM", "url": "https://github.com/ilPez00/Free-LLM", "stars": 0, "last_pushed": "2026-11-12", "status": "INSPECTED", "verified_date": "2026-12-28"},
+    {"repo": "devanasolver/awesome-free-llm-apis", "url": "https://github.com/devanasolver/awesome-free-llm-apis", "stars": 6, "last_pushed": "2026-10-18", "status": "INSPECTED", "verified_date": "2026-12-28"},
+    {"repo": "jphermans/free-llm-api-resources", "url": "https://github.com/jphermans/free-llm-api-resources", "stars": 4, "last_pushed": "2026-07-20", "status": "INSPECTED", "verified_date": "2026-12-28"},
+    {"repo": "SidSharma010/free-llm-api-hub", "url": "https://github.com/SidSharma010/free-llm-api-hub", "stars": 2, "last_pushed": "2026-09-25", "status": "INSPECTED", "verified_date": "2026-12-28"},
+    {"repo": "golapkamal/awesome-free-llm-apis", "url": "https://github.com/golapkamal/awesome-free-llm-apis", "stars": 2, "last_pushed": "2026-09-19", "status": "INSPECTED", "verified_date": "2026-12-28"},
+    {"repo": "dmore/awesome-free-llm-apis-permanent", "url": "https://github.com/dmore/awesome-free-llm-apis-permanent", "stars": 0, "last_pushed": "2026-10-14", "status": "INSPECTED", "verified_date": "2026-12-28"},
+]
+
+VALID_RESOURCE_CLASSIFICATIONS: tuple[str, ...] = (
+    "FREE_OPEN_SOURCE_LOCAL",
+    "FREE_API_PERMANENT",
+    "FREE_API_LIMITED",
+    "FREE_CLOUD_COMPUTE",
+    "FREE_MANUAL_ONLY",
+    "FREE_TRIAL",
+    "PAID",
+    "UNSAFE_OR_UNVERIFIED",
+    "UNAVAILABLE",
+)
+
+
+def classify_resource(entry: dict[str, Any]) -> str:
+    """Assign an honest, strict 9-tier free-resource classification (never call limited/trial permanently free)."""
+    if entry.get("classification") in VALID_RESOURCE_CLASSIFICATIONS:
+        return str(entry["classification"])
+    plat = str(entry.get("platform") or "").lower()
+    cost = str(entry.get("cost_tier") or "").lower()
+    status = str(entry.get("caif_status") or "").upper()
+    if "retired" in cost or "shut down" in cost:
+        return "UNAVAILABLE"
+    if "trial" in cost:
+        return "FREE_TRIAL"
+    if status == "PAID_DISABLED" or cost.startswith("paid"):
+        return "PAID"
+    if "zerogpu" in plat or "colab" in plat or "kaggle" in plat:
+        return "FREE_CLOUD_COMPUTE"
+    if "completely free" in cost and "oss" not in cost and "addon" not in cost:
+        return "FREE_API_PERMANENT"
+    if "limited free" in cost:
+        return "FREE_API_LIMITED"
+    if "free oss" in cost or "completely free oss" in cost:
+        return "FREE_OPEN_SOURCE_LOCAL"
+    if "manual" in cost:
+        return "FREE_MANUAL_ONLY"
+    return "UNSAFE_OR_UNVERIFIED"
+
+
 # Verified external ecosystem research matrix (strict zero-budget audit, 2026)
 VERIFIED_ECOSYSTEM_RESEARCH: list[dict[str, Any]] = [
     {"platform": "Hugging Face Inference Providers", "capabilities": "Text, Image, T2V, I2V (Wan/LTX/Hunyuan)", "cost_tier": "PAID ($0 free monthly credits; HTTP 402 without credits/PRO)", "hardware": "Cloud GPU (API)", "license": "Per-model repo license", "api_auth": "HF_TOKEN + prepaid credits or PRO ($9/mo)", "caif_status": "PAID_DISABLED", "integration": "Blocked under ₹0 policy. ZeroGPU Spaces remain prototype-only."},
@@ -71,8 +119,16 @@ VERIFIED_ECOSYSTEM_RESEARCH: list[dict[str, Any]] = [
     {"platform": "Manim CE + Mermaid / D2 / Graphviz", "capabilities": "Animated architecture diagrams & DE tutorials", "cost_tier": "COMPLETELY FREE OSS", "hardware": "Windows CPU (Python 3.12)", "license": "MIT (Manim/Mermaid), MPL-2.0 (D2), EPL-2.0 (Graphviz)", "api_auth": "None (100% offline)", "caif_status": "NEEDS_INTEGRATION", "integration": "Turns SQL/pipeline specs into animated Channel 1 technical videos."},
     {"platform": "SambaNova Cloud (Free Tier)", "capabilities": "Open-weight LLM (Llama 3.3 70B)", "cost_tier": "LIMITED FREE (20 RPM / 20 RPD / 200K TPD, no card)", "hardware": "Cloud API", "license": "Check model license", "api_auth": "SAMBANOVA_API_KEY (encrypted store)", "caif_status": "NEEDS_INTEGRATION", "integration": "Integrated in LLMRouter + TASK_ROUTES (awaiting user key)."},
     {"platform": "Cohere Trial API", "capabilities": "Command R / Embed / Rerank", "cost_tier": "LIMITED FREE (20 RPM / 1,000 calls/mo, no card)", "hardware": "Cloud API", "license": "STRICTLY NON-COMMERCIAL trial key", "api_auth": "COHERE_API_KEY (encrypted store)", "caif_status": "NEEDS_INTEGRATION", "integration": "Integrated in LLMRouter (flagged commercial_safe=False)."},
-    {"platform": "GitHub Models", "capabilities": "Retired 2026-07-30", "cost_tier": "RETIRED", "hardware": "N/A", "license": "N/A", "api_auth": "Shut down", "caif_status": "PAID_DISABLED", "integration": "Auto-disabled per official GitHub changelog (2026-07-30)."},
-    {"platform": "Cerebras Cloud", "capabilities": "Open-weight LLM ($5 30-day trial)", "cost_tier": "TRIAL ONLY (requires payment card)", "hardware": "Cloud API", "license": "Commercial trial", "api_auth": "Payment method required", "caif_status": "PAID_DISABLED", "integration": "Auto-disabled under strict ₹0 no-card rule."},
+    {"platform": "GitHub Models", "capabilities": "Retired 2026-07-30", "cost_tier": "RETIRED", "hardware": "N/A", "license": "N/A", "api_auth": "Shut down", "caif_status": "PAID_DISABLED", "classification": "UNAVAILABLE", "integration": "Auto-disabled per official GitHub changelog (2026-07-30)."},
+    {"platform": "Cerebras Cloud", "capabilities": "Open-weight LLM ($5 30-day trial)", "cost_tier": "TRIAL ONLY (requires payment card)", "hardware": "Cloud API", "license": "Commercial trial", "api_auth": "Payment method required", "caif_status": "PAID_DISABLED", "classification": "FREE_TRIAL", "integration": "Auto-disabled under strict ₹0 no-card rule."},
+    # --- Additional Audit from golapkamal/awesome-free-llm-apis & dmore/awesome-free-llm-apis-permanent (2026-12-28) ---
+    {"platform": "HF ZeroGPU Wan 2.1 Fast (multimodalart/wan2-1-fast)", "capabilities": "Unattended T2V/I2V Wan 2.1 video (second live ZeroGPU Space)", "cost_tier": "LIMITED FREE (ZeroGPU daily cap, no card)", "hardware": "Cloud zero-a10g (verified RUNNING 2026-12-28)", "license": "Apache-2.0 (Wan 2.1 weights)", "api_auth": "Optional free HF_TOKEN", "caif_status": "WORKS_NOW", "classification": "FREE_CLOUD_COMPUTE", "integration": "Verified live RUNNING on zero-a10g (1,642 likes); secondary candidate behind LTX-Video Distilled."},
+    {"platform": "OVHcloud AI Endpoints", "capabilities": "Open-weight LLM prototyping endpoints", "cost_tier": "LIMITED FREE (rate-limited anonymous/free tier)", "hardware": "Cloud API", "license": "Per-model open license", "api_auth": "Optional API key", "caif_status": "NEEDS_INTEGRATION", "classification": "FREE_API_LIMITED", "integration": "Discovered via dmore repo; requires live quota/ToS verification before routing."},
+    {"platform": "Z AI (Zhipu GLM-4.5-Flash)", "capabilities": "Fast open-weight LLM", "cost_tier": "LIMITED FREE (regional account terms)", "hardware": "Cloud API", "license": "Check Zhipu API terms", "api_auth": "API key (regional phone verification caveat)", "caif_status": "NEEDS_INTEGRATION", "classification": "FREE_API_LIMITED", "integration": "Discovered via dmore repo; held pending international availability/terms verification."},
+    {"platform": "SiliconFlow", "capabilities": "Open-weight LLM/image/video endpoints", "cost_tier": "LIMITED FREE (regional account/verification)", "hardware": "Cloud API", "license": "Per-model license", "api_auth": "API key + real-name verification", "caif_status": "NEEDS_INTEGRATION", "classification": "FREE_API_LIMITED", "integration": "Discovered via dmore repo; not enabled without verified international free tier."},
+    {"platform": "LLM7.io", "capabilities": "Third-party free LLM aggregator/proxy", "cost_tier": "UNVERIFIED PROXY", "hardware": "Cloud proxy", "license": "Unverified third-party terms", "api_auth": "Third-party proxy token", "caif_status": "PAID_DISABLED", "classification": "UNSAFE_OR_UNVERIFIED", "integration": "REJECTED under CAIF security policy (no unofficial proxies or unverified third-party endpoints)."},
+    {"platform": "Kilo Code", "capabilities": "IDE coding assistant", "cost_tier": "FREE_MANUAL_ONLY (IDE client)", "hardware": "Desktop IDE", "license": "Check terms", "api_auth": "Account sign-in", "caif_status": "NEEDS_INTEGRATION", "classification": "FREE_MANUAL_ONLY", "integration": "Not suitable for unattended CAIF video backend automation."},
+    {"platform": "Aion Labs / Ollama Cloud", "capabilities": "Experimental cloud LLM endpoints", "cost_tier": "UNVERIFIED TERMS", "hardware": "Cloud API", "license": "Unverified data/commercial terms", "api_auth": "API key", "caif_status": "PAID_DISABLED", "classification": "UNSAFE_OR_UNVERIFIED", "integration": "CAIF uses local Ollama directly instead of unverified cloud preview proxies."},
 ]
 
 PRODUCTION_WORKFLOW_COMBOS: dict[str, dict[str, Any]] = {
@@ -433,11 +489,383 @@ class ProviderIntelligenceService:
             return {"ok": False, "source": "polyhaven_cc0", "error": str(exc)[:200], "assets": []}
 
     def get_global_resource_catalog(self) -> dict[str, Any]:
+        enriched = [{**r, "classification": classify_resource(r), "verified_date": "2026-12-28"} for r in VERIFIED_ECOSYSTEM_RESEARCH]
+        class_counts: dict[str, int] = {c: 0 for c in VALID_RESOURCE_CLASSIFICATIONS}
+        for e in enriched:
+            class_counts[e["classification"]] = class_counts.get(e["classification"], 0) + 1
         return {
             "verified_date": "2026-12-28",
             "zero_budget_enforced": True,
-            "disciplines_covered": 13,
-            "total_catalog_entries": len(VERIFIED_ECOSYSTEM_RESEARCH),
-            "resources": VERIFIED_ECOSYSTEM_RESEARCH,
+            "security_policy": "Zero key extraction from public GitHub repos; zero unofficial proxies; zero paid fallbacks.",
+            "disciplines_covered": 17,
+            "github_catalog_repos": DISCOVERY_GITHUB_REPOS,
+            "total_catalog_entries": len(enriched),
+            "classifications_summary": class_counts,
+            "resources": enriched,
             "workflow_combos": PRODUCTION_WORKFLOW_COMBOS,
+            "quality_waterfall": [
+                {"tier": 1, "id": "hf_zerogpu_video", "label": "AI Video (Unattended HF ZeroGPU LTX-Video / Wan 2.1 Fast / Colab)"},
+                {"tier": 2, "id": "blender_3d_local", "label": "Blender 5.3.1 3D Animation (Local CPU)"},
+                {"tier": 3, "id": "caif_2d_animator", "label": "High-End 2D Procedural Character Rig + Parallax"},
+            ],
+        }
+
+    def auto_discover_and_configure(self, db: Session) -> dict[str, Any]:
+        """Autonomously probe every legitimate ₹0 resource (zero-key APIs, encrypted keys, local engines)
+        and return the highest-quality live selection per capability without asking the user."""
+        from app.providers.registry import LLMRouter
+        from app.services.audio_engine import AudioEngine
+
+        eval_out = self.evaluate_all_providers(db)
+        router = LLMRouter()
+        audio = AudioEngine()
+        piper_check = audio.verify_piper_hindi_ready(force_refresh=False)
+        catalog = get_provider_catalog(db)
+
+        live_llms = [p.provider_id for p in catalog if p.capability == "llm" and p.status == "available" and not p.requires_billing]
+        live_videos = [p.provider_id for p in catalog if p.capability == "video" and p.status == "available" and not p.requires_billing]
+        video_order = [pid for pid in ("hf_zerogpu_video", "blender_3d_local", "caif_2d_animator") if pid in live_videos]
+
+        # Probe free zero-key public research & CC0 asset APIs
+        research_probe = self.search_open_research("ai", max_results=1)
+        polyhaven_probe = self.search_polyhaven_cc0("hdris", limit=1)
+
+        # Quick live connectivity test on first configured cloud LLM if present (zero paid calls)
+        active_cloud_llm = None
+        for pid in ("groq_free", "gemini_free", "mistral_free", "sambanova_free", "openrouter_free", "cloudflare_workers_ai"):
+            if pid in live_llms:
+                t = router.test_provider_connection(pid, db=db)
+                if t.get("ok"):
+                    active_cloud_llm = {"provider_id": pid, "model": t.get("model", "")}
+                    break
+
+        return {
+            "ok": True,
+            "zero_budget_enforced": True,
+            "evaluated_count": eval_out.get("evaluated_count", 0),
+            "selected_video_waterfall": video_order,
+            "primary_video_engine": video_order[0] if video_order else "none",
+            "active_cloud_llm": active_cloud_llm,
+            "available_llms": live_llms,
+            "hindi_voice_ready": bool(piper_check.get("ok")),
+            "hindi_voice_status": piper_check.get("status", ""),
+            "open_research_online": bool(research_probe.get("ok")),
+            "polyhaven_cc0_online": bool(polyhaven_probe.get("ok")),
+            "note": "Selected highest-quality live ₹0 resources automatically. Never creates external accounts or uses paid fallbacks.",
+        }
+
+    # ------------------------------------------------------------------
+    # DYNAMIC PERSISTENT RESOURCE INTELLIGENCE (DB-driven, no code edits)
+    # ------------------------------------------------------------------
+
+    def seed_default_sources_if_empty(self, db: Session) -> dict[str, int]:
+        """Populate initial seed DiscoverySources & verified catalog entries ONLY if tables are empty."""
+        from app.database.models import DiscoveredResource, DiscoverySource
+
+        added_sources = 0
+        added_resources = 0
+        if db.query(DiscoverySource).count() == 0:
+            seeds = [
+                ("github_search_free_llm", "github_search", "awesome free llm api", "GitHub Search: Free LLM APIs", "official", 48),
+                ("github_search_free_video", "github_search", "open source text to video", "GitHub Search: Free Video AI", "official", 72),
+                ("hf_space_video", "hf_space_search", "ltx-video", "HF Spaces: LTX-Video ZeroGPU", "official", 24),
+                ("hf_space_wan", "hf_space_search", "wan2", "HF Spaces: Wan 2.x ZeroGPU", "official", 24),
+            ]
+            for repo in DISCOVERY_GITHUB_REPOS:
+                seeds.append((f"repo_{repo['repo'].replace('/', '_')}", "github_repo", repo["repo"], f"Seed Repo: {repo['repo']}", "seed_directory", 48))
+            for key, stype, target, label, trust, hrs in seeds:
+                db.add(DiscoverySource(
+                    source_key=key, source_type=stype, target=target,
+                    label=label, trust_level=trust, check_interval_hours=hrs, enabled=True,
+                ))
+                added_sources += 1
+            db.commit()
+
+        if db.query(DiscoveredResource).count() == 0:
+            now = datetime.now(timezone.utc)
+            for item in VERIFIED_ECOSYSTEM_RESEARCH:
+                cls = classify_resource(item)
+                key = "".join(ch if ch.isalnum() else "_" for ch in str(item["platform"]).lower()).strip("_")[:120]
+                is_works = str(item.get("caif_status", "")).upper() == "WORKS_NOW"
+                is_paid_bad = cls in ("PAID", "FREE_TRIAL", "UNSAFE_OR_UNVERIFIED", "UNAVAILABLE")
+                v_status = (
+                    "paid_blocked" if cls in ("PAID", "FREE_TRIAL")
+                    else ("discontinued" if cls == "UNAVAILABLE"
+                          else ("unsafe" if cls == "UNSAFE_OR_UNVERIFIED"
+                                else ("verified" if is_works else "pending_verification")))
+                )
+                caps = str(item.get("capabilities", "")).lower()
+                cap_list = [
+                    c for c, toks in [
+                        ("llm", ("llm", "text", "command")),
+                        ("video", ("t2v", "i2v", "video")),
+                        ("tts", ("tts", "voice")),
+                        ("singing", ("singing", "svs")),
+                        ("music", ("music",)),
+                        ("3d_assets", ("3d", "hdri", "pbr", "blender")),
+                        ("research", ("papers", "research", "arxiv")),
+                    ]
+                    if any(t in caps for t in toks)
+                ] or ["general"]
+                endpoint = ""
+                if "ltx_video_distilled" in key:
+                    endpoint = "https://huggingface.co/api/spaces/Lightricks/ltx-video-distilled"
+                elif "wan_2_1_fast" in key:
+                    endpoint = "https://huggingface.co/api/spaces/multimodalart/wan2-1-fast"
+                elif "poly_haven" in key:
+                    endpoint = "https://api.polyhaven.com/assets?t=hdris"
+                elif "openalex" in key:
+                    endpoint = "https://api.openalex.org/works?per-page=1"
+                db.add(DiscoveredResource(
+                    resource_key=key,
+                    name=str(item["platform"]),
+                    adapter_type="gradio_space" if "zerogpu" in key else ("rest_public" if endpoint else ("local_binary" if "LOCAL" in str(item.get("cost_tier", "")).upper() or cls == "FREE_OPEN_SOURCE_LOCAL" else "openai_compatible")),
+                    endpoint_url=endpoint,
+                    capabilities=cap_list,
+                    classification=cls,
+                    verification_status=v_status,
+                    production_enabled=bool(is_works and not is_paid_bad),
+                    card_required=True if cls in ("PAID", "FREE_TRIAL") else False,
+                    commercial_safe="non-commercial" not in str(item.get("license", "")).lower() and not is_paid_bad,
+                    license=str(item.get("license", "unknown"))[:150],
+                    rate_limits=str(item.get("cost_tier", ""))[:230],
+                    limitations=str(item.get("hardware", ""))[:250],
+                    evidence=str(item.get("integration", ""))[:400],
+                    auto_discovered=False,
+                    last_checked_at=now,
+                    quality_score=85.0 if is_works else (0.0 if is_paid_bad else 55.0),
+                ))
+                added_resources += 1
+            db.commit()
+        return {"added_sources": added_sources, "added_resources": added_resources}
+
+    def run_dynamic_discovery(self, db: Session, max_sources: int = 4, respect_schedule: bool = True) -> dict[str, Any]:
+        """Query enabled DB DiscoverySources respecting check_interval_hours; save new finds as pending_verification."""
+        import httpx
+        from datetime import timedelta
+        from app.database.models import DiscoveredResource, DiscoverySource
+
+        self.seed_default_sources_if_empty(db)
+        now = datetime.now(timezone.utc)
+        sources = db.query(DiscoverySource).filter(DiscoverySource.enabled == True).all()
+        eligible: list[DiscoverySource] = []
+        for s in sources:
+            if not respect_schedule or s.last_checked_at is None:
+                eligible.append(s)
+            else:
+                last = s.last_checked_at if s.last_checked_at.tzinfo else s.last_checked_at.replace(tzinfo=timezone.utc)
+                if (now - last) >= timedelta(hours=max(1, s.check_interval_hours)):
+                    eligible.append(s)
+
+        headers = {"User-Agent": "CAIF-DynamicDiscovery/1.0"}
+        newly_discovered: list[str] = []
+        checked_sources: list[dict[str, Any]] = []
+
+        for src in eligible[: max(1, min(10, max_sources))]:
+            found_count = 0
+            try:
+                if src.source_type == "github_search":
+                    r = httpx.get(
+                        "https://api.github.com/search/repositories",
+                        params={"q": src.target, "sort": "updated", "per_page": 5},
+                        headers=headers, timeout=10.0,
+                    )
+                    if r.status_code == 200:
+                        for repo in r.json().get("items", []):
+                            full_name = str(repo.get("full_name") or "")
+                            if not full_name:
+                                continue
+                            rkey = f"gh_{full_name.replace('/', '_').lower()}"[:170]
+                            if not db.query(DiscoveredResource).filter(DiscoveredResource.resource_key == rkey).first():
+                                db.add(DiscoveredResource(
+                                    resource_key=rkey,
+                                    name=f"GitHub: {full_name}",
+                                    adapter_type="manual_only",
+                                    source_url=str(repo.get("html_url") or ""),
+                                    capabilities=["discovery_lead"],
+                                    classification="UNSAFE_OR_UNVERIFIED",
+                                    verification_status="pending_verification",
+                                    production_enabled=False,  # NEVER auto-trust!
+                                    commercial_safe=False,
+                                    license=str((repo.get("license") or {}).get("spdx_id") or "unknown")[:120],
+                                    evidence=f"Auto-discovered via GitHub search '{src.target}' (stars={repo.get('stargazers_count', 0)}). Requires verification before use.",
+                                    auto_discovered=True,
+                                    last_checked_at=now,
+                                ))
+                                newly_discovered.append(rkey)
+                                found_count += 1
+                        src.last_status = "ok"
+                    else:
+                        src.last_status = f"http_{r.status_code}"
+                elif src.source_type == "hf_space_search":
+                    r = httpx.get(
+                        "https://huggingface.co/api/spaces",
+                        params={"search": src.target, "sort": "likes", "direction": -1, "limit": 6},
+                        headers=headers, timeout=10.0,
+                    )
+                    if r.status_code == 200:
+                        for sp in r.json():
+                            sid = str(sp.get("id") or "")
+                            if not sid:
+                                continue
+                            rkey = f"hf_space_{sid.replace('/', '_').lower()}"[:170]
+                            if not db.query(DiscoveredResource).filter(DiscoveredResource.resource_key == rkey).first():
+                                db.add(DiscoveredResource(
+                                    resource_key=rkey,
+                                    name=f"HF Space: {sid}",
+                                    adapter_type="gradio_space",
+                                    endpoint_url=f"https://huggingface.co/api/spaces/{sid}",
+                                    model_id=sid,
+                                    source_url=f"https://huggingface.co/spaces/{sid}",
+                                    capabilities=["video"],
+                                    classification="FREE_CLOUD_COMPUTE",
+                                    verification_status="pending_verification",
+                                    production_enabled=False,  # NEVER auto-trust!
+                                    commercial_safe=False,
+                                    evidence=f"Auto-discovered via HF Space search '{src.target}' (likes={sp.get('likes', 0)}). Verify GPU & license before enabling.",
+                                    auto_discovered=True,
+                                    last_checked_at=now,
+                                ))
+                                newly_discovered.append(rkey)
+                                found_count += 1
+                        src.last_status = "ok"
+                    else:
+                        src.last_status = f"http_{r.status_code}"
+                elif src.source_type == "github_repo":
+                    r = httpx.get(f"https://api.github.com/repos/{src.target}", headers=headers, timeout=8.0)
+                    src.last_status = "ok" if r.status_code == 200 else f"http_{r.status_code}"
+                else:
+                    src.last_status = "skipped_unknown_type"
+            except Exception as exc:
+                src.last_status = f"error:{str(exc)[:50]}"
+            src.last_checked_at = now
+            src.items_found_count = (src.items_found_count or 0) + found_count
+            checked_sources.append({"source_key": src.source_key, "status": src.last_status, "new_items": found_count})
+
+        db.commit()
+        return {
+            "ok": True,
+            "sources_checked": checked_sources,
+            "newly_discovered_count": len(newly_discovered),
+            "newly_discovered_keys": newly_discovered,
+            "policy": "Newly discovered items start as pending_verification with production_enabled=False (never auto-trusted).",
+        }
+
+    def recheck_existing_resources(self, db: Session, stale_hours: int = 24, limit: int = 12) -> dict[str, Any]:
+        """Recheck stale DB resources with live endpoint probes; auto-disable discontinued/paid/error services."""
+        import httpx
+        from datetime import timedelta
+        from app.database.models import DiscoveredResource
+
+        now = datetime.now(timezone.utc)
+        rows = (
+            db.query(DiscoveredResource)
+            .filter(DiscoveredResource.endpoint_url != "")
+            .all()
+        )
+        rechecked: list[dict[str, Any]] = []
+        disabled: list[str] = []
+        headers = {"User-Agent": "CAIF-ResourceRecheck/1.0"}
+
+        for row in rows[: max(1, min(25, limit))]:
+            if row.last_checked_at is not None and stale_hours > 0:
+                last = row.last_checked_at if row.last_checked_at.tzinfo else row.last_checked_at.replace(tzinfo=timezone.utc)
+                if (now - last) < timedelta(hours=stale_hours):
+                    continue
+            try:
+                r = httpx.get(row.endpoint_url, headers=headers, timeout=8.0)
+                if r.status_code == 200:
+                    data_ok = True
+                    note = f"HTTP 200 verified {now.date().isoformat()}"
+                    if "huggingface.co/api/spaces/" in row.endpoint_url:
+                        body = r.json()
+                        rt = body.get("runtime") or {}
+                        stage = str(rt.get("stage") or "")
+                        hw = str((rt.get("hardware") or {}).get("current") or "")
+                        if stage in ("RUNTIME_ERROR", "BUILD_ERROR", "PAUSED"):
+                            data_ok = False
+                            note = f"HF Space stage={stage} (hw={hw})"
+                        else:
+                            note = f"HF Space RUNNING (hw={hw})"
+                    if data_ok:
+                        row.consecutive_failures = 0
+                        if row.verification_status == "degraded":
+                            row.verification_status = "verified"
+                    else:
+                        row.consecutive_failures = (row.consecutive_failures or 0) + 1
+                        row.verification_status = "degraded"
+                        if row.production_enabled:
+                            row.production_enabled = False
+                            disabled.append(row.resource_key)
+                    row.evidence = note
+                elif r.status_code == 402:
+                    row.verification_status = "paid_blocked"
+                    row.classification = "PAID"
+                    row.production_enabled = False
+                    row.evidence = "HTTP 402 Payment Required — auto-blocked under ₹0 policy."
+                    disabled.append(row.resource_key)
+                elif r.status_code in (404, 410):
+                    row.verification_status = "discontinued"
+                    row.classification = "UNAVAILABLE"
+                    row.production_enabled = False
+                    row.evidence = f"HTTP {r.status_code} — endpoint discontinued/removed."
+                    disabled.append(row.resource_key)
+                else:
+                    row.consecutive_failures = (row.consecutive_failures or 0) + 1
+                    row.verification_status = "degraded"
+                    row.evidence = f"HTTP {r.status_code} during recheck."
+                    if row.consecutive_failures >= 2 and row.production_enabled:
+                        row.production_enabled = False
+                        disabled.append(row.resource_key)
+            except Exception as exc:
+                row.consecutive_failures = (row.consecutive_failures or 0) + 1
+                row.verification_status = "degraded"
+                row.evidence = f"Recheck error: {str(exc)[:140]}"
+            row.last_checked_at = now
+            rechecked.append({"resource_key": row.resource_key, "status": row.verification_status, "enabled": row.production_enabled})
+
+        db.commit()
+        return {"ok": True, "rechecked_count": len(rechecked), "rechecked": rechecked, "auto_disabled": disabled}
+
+    def select_best_verified_resource(self, db: Session, capability: str) -> dict[str, Any]:
+        """Pure DB-driven selection of the highest-ranked verified ₹0 production-enabled resource."""
+        from app.database.models import DiscoveredResource
+
+        self.seed_default_sources_if_empty(db)
+        rows = (
+            db.query(DiscoveredResource)
+            .filter(
+                DiscoveredResource.verification_status == "verified",
+                DiscoveredResource.production_enabled == True,
+            )
+            .all()
+        )
+        matching = [
+            r for r in rows
+            if capability in (r.capabilities or [])
+            and r.classification not in ("PAID", "FREE_TRIAL", "UNSAFE_OR_UNVERIFIED", "UNAVAILABLE")
+            and not r.card_required
+        ]
+        matching.sort(key=lambda r: (1 if r.commercial_safe else 0, r.quality_score or 0.0, -(r.consecutive_failures or 0)), reverse=True)
+        if not matching:
+            return {"ok": False, "capability": capability, "selected": None, "alternatives": []}
+        top = matching[0]
+        return {
+            "ok": True,
+            "capability": capability,
+            "selected": {
+                "resource_key": top.resource_key,
+                "name": top.name,
+                "adapter_type": top.adapter_type,
+                "endpoint_url": top.endpoint_url,
+                "model_id": top.model_id,
+                "classification": top.classification,
+                "license": top.license,
+                "commercial_safe": top.commercial_safe,
+                "quality_score": top.quality_score,
+            },
+            "alternatives": [
+                {"resource_key": a.resource_key, "name": a.name, "classification": a.classification, "quality_score": a.quality_score}
+                for a in matching[1:5]
+            ],
         }

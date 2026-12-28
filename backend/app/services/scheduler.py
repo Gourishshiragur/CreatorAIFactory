@@ -34,6 +34,9 @@ def recover_interrupted_jobs(db: Session) -> int:
     return len(stuck)
 
 
+ACTIVE_JOB_STATUSES = ("pending", "running", "waiting_for_provider", "waiting_for_quota")
+
+
 def enqueue_job(
     db: Session,
     workspace_id: str,
@@ -48,6 +51,40 @@ def enqueue_job(
         existing = db.query(ProductionJob).filter(ProductionJob.idempotency_key == idempotency_key).first()
         if existing:
             return existing
+    # Prevent duplicate jobs when user double-clicks or submits the same project repeatedly
+    if project_id:
+        existing_active = (
+            db.query(ProductionJob)
+            .filter(
+                ProductionJob.workspace_id == workspace_id,
+                ProductionJob.project_id == project_id,
+                ProductionJob.job_type == job_type,
+                ProductionJob.status.in_(ACTIVE_JOB_STATUSES),
+                ProductionJob.cancel_requested == False,
+            )
+            .order_by(ProductionJob.created_at.desc())
+            .first()
+        )
+        if existing_active:
+            logger.info("Reusing active job %s for project %s (prevented duplicate enqueue).", existing_active.id, project_id)
+            return existing_active
+    title_key = str((payload or {}).get("title") or "").strip().lower()
+    if title_key and job_type == "full_production":
+        active_same_type = (
+            db.query(ProductionJob)
+            .filter(
+                ProductionJob.workspace_id == workspace_id,
+                ProductionJob.job_type == job_type,
+                ProductionJob.status.in_(ACTIVE_JOB_STATUSES),
+                ProductionJob.cancel_requested == False,
+            )
+            .all()
+        )
+        for cand in active_same_type:
+            ct = str((cand.payload or {}).get("title") or "").strip().lower()
+            if ct == title_key:
+                logger.info("Reusing active job %s matching title '%s' (prevented duplicate click).", cand.id, title_key)
+                return cand
     job = ProductionJob(
         workspace_id=workspace_id,
         project_id=project_id,

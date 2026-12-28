@@ -347,7 +347,7 @@ export function StoryStudioView({ categories, onCreated }: { categories: Categor
   const storyCats = categories.filter((c) => c.group === 'Fiction & Drama' || c.id === 'entertainment');
   const [title, setTitle] = useState('The Last Signal at Platform 9 — Ep 1');
   const [category, setCategory] = useState('horror');
-  const [language, setLanguage] = useState('en');
+  const [language, setLanguage] = useState('hi');
   const [animationMode, setAnimationMode] = useState('blender_bpy');
   const [brief, setBrief] = useState('A late-night station guard receives a radio call from his own voice warning him not to open door 4.');
   const [screenplay, setScreenplay] = useState('');

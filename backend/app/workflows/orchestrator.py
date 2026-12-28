@@ -69,6 +69,61 @@ class CAIFOrchestrator:
                     "error": dp.get("error", ""),
                     "output": dp,
                 }
+            if step_key == "animation_auto":
+                # Single shared Autonomous Hybrid Animation Router (laptop benchmark + ₹0 cloud discovery)
+                from app.services.hybrid_animation_router import HybridAnimationRouter
+
+                cat_id = str(payload.get("category") or "horror")
+                dur_sec = int(ctx.state.get("planned_duration_sec") or payload.get("duration_target_sec") or 120)
+                route_dec = HybridAnimationRouter().route(
+                    category_id=cat_id,
+                    duration_sec=dur_sec,
+                    explicit_preference="auto",
+                    live_probe=False,
+                )
+                ctx.state["hybrid_route"] = route_dec
+                tier = route_dec.get("route_tier", "")
+
+                # Never silently downgrade realistic human cinema to primitive Blender mannequins!
+                if tier == "E_queue_waiting" and not route_dec.get("allow_silent_mannequin_downgrade"):
+                    return {
+                        "ok": False,
+                        "waiting": True,
+                        "error": f"{route_dec.get('reason', '')} Next: {route_dec.get('next_action', '')}".strip(),
+                        "output": route_dec,
+                    }
+
+                if tier == "C_free_cloud_gpu":
+                    plan_order = [(1, "ai_video_gen", "Free Cloud GPU (AI Video)")]
+                elif tier == "A_local_2d":
+                    plan_order = [(3, "animation_2d", "Local 2D Procedural Engine")]
+                else:
+                    plan_order = [
+                        (2, "animation_3d", "Local Blender 3D Animation"),
+                        (3, "animation_2d", "Local 2D Procedural Rig"),
+                    ]
+
+                reasons: list[str] = []
+                for tier_num, agent_key, label in plan_order:
+                    if progress_cb:
+                        progress_cb(60 + (tier_num * 5), f"Running Tier {tier_num}: {label}")
+                    res = AGENT_MAP[agent_key].run(payload, ctx, max_retries=0)
+                    if res.ok:
+                        ctx.state["actual_tier_used"] = tier_num
+                        ctx.state["actual_video_agent"] = agent_key
+                        ctx.state["fallback_reasons"] = reasons
+                        if tier_num >= 2 and ctx.state.get("scene_clips"):
+                            ctx.state["partial_preview_clips"] = list(ctx.state["scene_clips"])
+                            ctx.state["scene_clips"] = []
+                        return {"ok": True, "waiting": False, "error": "", "output": {**res.output, "tier": tier_num, "hybrid_route": route_dec, "fallback_reasons": reasons}}
+                    if agent_key == "ai_video_gen" and res.waiting:
+                        # Preserve completed clips & queue cleanly to resume next quota window — NO mannequin downgrade!
+                        return {"ok": False, "waiting": True, "error": res.error, "output": {**res.output, "hybrid_route": route_dec}}
+                    if agent_key == "ai_video_gen" and ctx.state.get("scene_clips"):
+                        ctx.state["partial_preview_clips"] = list(ctx.state["scene_clips"])
+                        ctx.state["scene_clips"] = []
+                    reasons.append(f"{label}: {res.error[:140]}")
+                return {"ok": False, "waiting": False, "error": " | ".join(reasons), "output": {"fallback_reasons": reasons, "hybrid_route": route_dec}}
             agent = AGENT_MAP[step_key]
             idx = steps.index(step_key)
             if progress_cb:
@@ -191,8 +246,15 @@ class CAIFOrchestrator:
         if job_type == "ai_video":
             return ["lead_orchestrator", "provider_intelligence", "ai_video_gen"]
         # Default: full_production
-        mode = str(payload.get("animation_mode") or "blender_bpy")
-        anim_step = "animation_3d" if mode in ("blender_bpy", "3d_blender") else ("ai_video_gen" if mode == "ai_video_cloud" else "animation_2d")
+        mode = str(payload.get("animation_mode") or "auto_best_quality")
+        if mode == "auto_best_quality":
+            anim_step = "animation_auto"
+        elif mode in ("blender_bpy", "3d_blender"):
+            anim_step = "animation_3d"
+        elif mode == "ai_video_cloud":
+            anim_step = "ai_video_gen"
+        else:
+            anim_step = "animation_2d"
         return [
             "lead_orchestrator",
             "provider_intelligence",

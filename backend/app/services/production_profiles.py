@@ -149,3 +149,108 @@ def build_scene_audio_plan(
         "limitations": limitations,
         "mix_note": "Layered procedural ambience + dynamic music curve + timed transition SFX synthesized via local AudioEngine/FFmpeg.",
     }
+
+
+class ProductionDirectorManager:
+    """Single creative manager deciding visual engine priority (Cinematic AI → 3D Blender → 2D Last),
+    music tune & intensity, SFX/ambience palette, voice plan, camera style & pacing per content type."""
+
+    DEFAULT_WATERFALL = [
+        {"tier": 1, "engine": "ai_video_cloud", "provider": "hf_zerogpu_video", "label": "Cinematic AI Video (First Choice)"},
+        {"tier": 2, "engine": "blender_bpy", "provider": "blender_3d_local", "label": "Blender 3D Animation (Second Choice)"},
+        {"tier": 3, "engine": "2d_procedural", "provider": "caif_2d_animator", "label": "High-End 2D Procedural (Last Option Only)"},
+    ]
+
+    def plan_content_direction(
+        self,
+        category_id: str,
+        title: str = "",
+        prompt: str = "",
+        language: str = "hi",
+        explicit_engine: str = "auto_best_quality",
+    ) -> dict[str, Any]:
+        cid = (category_id or "").lower()
+        hay = f"{cid} {title} {prompt}".lower()
+        prof = get_production_profile(cid)
+
+        # Smart content-based mood & music tune detection (catches horror/thriller keywords even in general categories!)
+        if any(k in hay for k in ("horror", "ghost", "train 000", "platform 0", "भूत", "डरावना", "खौफ", "scary", "haunted", "demon", "thriller")):
+            music_mood = "horror"
+            music_volume = 0.62
+            music_desc = "Theatrical horror-thriller score: beating sub-bass braam, bowed tritone screech, accelerating dread pulse, waterphone stingers & cold wind."
+            pacing = "slow_build_to_shock_climax"
+            visual_style = "Photorealistic dark Indian cinema — wet fog, chiaroscuro amber/teal lighting, shadows, realistic human acting."
+            sfx_palette = ["train_rumble", "whisper_wind", "footsteps", "heartbeat", "door_slam", "horror_impact"]
+            voice_roles = ["man", "announcer", "girl", "supernatural"]
+        elif any(k in hay for k in ("mystery", "detective", "suspense", "secret", "crime", "रहस्य")):
+            music_mood = "mystery"
+            music_volume = 0.42
+            music_desc = "Noir suspense pulse with low minor chords, tense swells & subtle clock/hall ambience."
+            pacing = "clue_reveal_suspense"
+            visual_style = "Cinematic noir contrast, controlled dolly reveals, dramatic silhouettes & shallow depth of field."
+            sfx_palette = ["whisper_wind", "footsteps", "heartbeat", "riser"]
+            voice_roles = ["man", "narrator", "announcer"]
+        elif prof["key"] == "kids":
+            music_mood = "kids"
+            music_volume = 0.48
+            music_desc = "Bright cheerful bouncy major-key melody (arpeggios + playful rhythm). Actual singing required for songs (never speech)."
+            pacing = "energetic_playful_beats"
+            visual_style = "Vibrant colorful cinematic 3D/AI animation, expressive cheerful characters, sunny environments & smooth dancing."
+            sfx_palette = ["pop", "chime", "whoosh"]
+            voice_roles = ["girl", "narrator"]
+        elif prof["key"] == "tech":
+            music_mood = "tech"
+            music_volume = 0.22
+            music_desc = "Clean minimal modern pulse kept low under crisp technical narration & code walkthroughs."
+            pacing = "clear_structured_explainer"
+            visual_style = "Cinematic intro hook paired with high-contrast animated architecture diagrams & source-grounded code demos."
+            sfx_palette = ["whoosh", "chime", "pop"]
+            voice_roles = ["narrator", "man"]
+        else:
+            music_mood = "uplifting"
+            music_volume = 0.36
+            music_desc = "Warm emotional swelling chords with gentle dynamic build toward the closing message."
+            pacing = "story_arc_emotional_build"
+            visual_style = "Warm golden-hour cinematic realism, expressive faces, natural depth & smooth camera motion."
+            sfx_palette = ["whoosh", "chime"]
+            voice_roles = ["man", "narrator", "girl"]
+
+        # Always keep Cinematic AI Video FIRST -> Blender 3D SECOND -> 2D Procedural LAST!
+        waterfall = list(self.DEFAULT_WATERFALL)
+        if explicit_engine and explicit_engine != "auto_best_quality":
+            chosen = next((w for w in waterfall if w["engine"] == explicit_engine), waterfall[0])
+            ordered = [chosen] + [w for w in waterfall if w["engine"] != explicit_engine]
+        else:
+            ordered = waterfall
+
+        voice_engine = "piper_tts_hindi" if language.lower().startswith("hi") else ("windows_sapi5_or_groq_orpheus" if language.lower().startswith("en") else f"pending_native_{language}")
+        rationale = (
+            f"For '{prof['key']}' content, ProductionDirectorManager prioritizes Cinematic AI Video first, "
+            f"Blender 3D second, and 2D Procedural strictly as the last option. "
+            f"Selected '{music_mood}' score (vol {music_volume}) with {len(sfx_palette)} SFX cues and '{voice_engine}' voice routing."
+        )
+        return {
+            "profile_key": prof["key"],
+            "language": language,
+            "visual_style": visual_style,
+            "lighting": prof["lighting"],
+            "camera_style": prof["camera_style"],
+            "pacing": pacing,
+            "visual_priority_waterfall": ordered,
+            "primary_engine": ordered[0]["engine"],
+            "last_resort_engine": "2d_procedural",
+            "music": {
+                "mood": music_mood,
+                "volume": music_volume,
+                "description": music_desc,
+                "requires_singing": prof["requires_singing"],
+            },
+            "sfx_palette": sfx_palette,
+            "ambience": prof["ambience"],
+            "voice_direction": {
+                "provider": voice_engine,
+                "roles": voice_roles,
+                "note": "Hindi defaults to verified Piper ONNX (rohan/priyamvada); English/Kids Songs never substitute speech for singing.",
+            },
+            "rationale": rationale,
+        }

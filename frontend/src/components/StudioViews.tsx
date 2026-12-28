@@ -117,7 +117,7 @@ export function OverviewView({ overview, onNavigate, onRefresh }: { overview: Ov
 export function DiscoveryView({ categories, languages, onPromoted }: { categories: CategoryInfo[]; languages: any[]; onPromoted: () => void }) {
   const [ideas, setIdeas] = useState<any[]>([]);
   const [query, setQuery] = useState('artificial intelligence OR data engineering');
-  const [language, setLanguage] = useState('en');
+  const [language, setLanguage] = useState('hi');
   const [category, setCategory] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -217,7 +217,7 @@ export function ProductionView({ categories, formats, languages, onRefresh }: { 
   const [topic, setTopic] = useState('Explain incremental loading and Slowly Changing Dimension Type 2 with animated Bronze, Silver, and Gold tables.');
   const [screenplay, setScreenplay] = useState('');
   const [category, setCategory] = useState('data_engineering');
-  const [language, setLanguage] = useState('en');
+  const [language, setLanguage] = useState('hi');
   const [formatProfile, setFormatProfile] = useState('youtube_long');
   const [duration, setDuration] = useState(120);
   const [animationMode, setAnimationMode] = useState('blender_bpy');
@@ -1473,17 +1473,163 @@ export function ProvidersView({ overview, onRefresh }: { overview: OverviewData 
 export function LibraryView() {
   const [assets, setAssets] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
+  const [audit, setAudit] = useState<any>(null);
+  const [archived, setArchived] = useState<any[]>([]);
+  const [showArchive, setShowArchive] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const [cleanupMsg, setCleanupMsg] = useState('');
   const [filter, setFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState('final');
+
   const load = useCallback(async () => {
-    const [r, p] = await Promise.all([api.assets(filter || undefined, roleFilter || undefined), api.projects()]);
+    const [r, p, aud, arc] = await Promise.all([
+      api.assets(filter || undefined, roleFilter || undefined),
+      api.projects(),
+      api.auditLibrary().catch(() => null),
+      api.archivedVideos().catch(() => ({ archived: [] })),
+    ]);
     setAssets(r.assets || []);
     setProjects(p.projects || []);
+    if (aud) setAudit(aud);
+    setArchived(arc.archived || []);
   }, [filter, roleFilter]);
   useEffect(() => { load(); }, [load]);
 
+  const handleCleanInvalid = async () => {
+    setCleaning(true);
+    setCleanupMsg('');
+    try {
+      const res = await api.cleanInvalidVideos();
+      setCleanupMsg(
+        res.archived_count > 0
+          ? `Moved ${res.archived_count} invalid video(s) into recoverable archive. Scripts, briefs, QA reports, and valid videos were kept untouched.${res.errors?.length ? ` (${res.errors.length} error(s))` : ''}`
+          : 'No invalid videos found. Library is already clean.'
+      );
+      await load();
+    } catch (e: any) {
+      setCleanupMsg(`Cleanup failed: ${e.message || e}`);
+    } finally {
+      setCleaning(false);
+    }
+  };
+
+  const handleRestore = async (id: string) => {
+    try {
+      await api.restoreArchivedVideo(id);
+      setCleanupMsg('Restored video from archive.');
+      await load();
+    } catch (e: any) {
+      setCleanupMsg(`Restore failed: ${e.message || e}`);
+    }
+  };
+
+  const handlePermanentDelete = async (id: string, title: string) => {
+    if (!window.confirm(`Permanently delete archived invalid video "${title}"? This cannot be undone.`)) return;
+    try {
+      await api.deleteArchivedVideo(id);
+      setCleanupMsg(`Permanently deleted "${title}". QA reports remain preserved.`);
+      await load();
+    } catch (e: any) {
+      setCleanupMsg(`Delete failed: ${e.message || e}`);
+    }
+  };
+
+  const counts = audit?.counts || {
+    total_projects: projects.length,
+    validated_videos: 0,
+    invalid_videos: 0,
+    in_progress_projects: 0,
+    queued_projects: 0,
+    archived_videos: archived.length,
+  };
+
   return (
     <div>
+      {/* Accurate Production & Validation Counts + One-Click Cleanup */}
+      <div className="card mb">
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+          <div>
+            <h3 style={{ margin: 0 }}>Library Health &amp; Validation</h3>
+            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+              Checked using live FFprobe duration/streams/sync and QualityReport records — never unvalidated status labels.
+            </div>
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn" onClick={() => setShowArchive((v) => !v)}>
+              {showArchive ? 'Hide Archive' : `Archive (${counts.archived_videos ?? archived.length})`}
+            </button>
+            <button
+              className="btn danger"
+              disabled={cleaning}
+              onClick={handleCleanInvalid}
+              title="Safely moves invalid, incomplete, preview, and failed videos to a recoverable archive without deleting scripts or QA reports."
+            >
+              {cleaning ? 'Scanning & Cleaning...' : `🧹 Clean Invalid Videos${counts.invalid_videos > 0 ? ` (${counts.invalid_videos})` : ''}`}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid-5 mt" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10 }}>
+          <div className="card" style={{ background: 'var(--surface-2)', padding: 12 }}>
+            <div className="muted" style={{ fontSize: 11 }}>Total Projects</div>
+            <div style={{ fontSize: 22, fontWeight: 700 }}>{counts.total_projects}</div>
+          </div>
+          <div className="card" style={{ background: 'var(--surface-2)', padding: 12 }}>
+            <div className="muted" style={{ fontSize: 11 }}>Validated Videos</div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#22c55e' }}>{counts.validated_videos}</div>
+          </div>
+          <div className="card" style={{ background: 'var(--surface-2)', padding: 12 }}>
+            <div className="muted" style={{ fontSize: 11 }}>Invalid Videos</div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: counts.invalid_videos > 0 ? '#ef4444' : 'inherit' }}>{counts.invalid_videos}</div>
+          </div>
+          <div className="card" style={{ background: 'var(--surface-2)', padding: 12 }}>
+            <div className="muted" style={{ fontSize: 11 }}>In Progress</div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#38bdf8' }}>{counts.in_progress_projects}</div>
+          </div>
+          <div className="card" style={{ background: 'var(--surface-2)', padding: 12 }}>
+            <div className="muted" style={{ fontSize: 11 }}>Queued Projects</div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#f59e0b' }}>{counts.queued_projects}</div>
+          </div>
+        </div>
+
+        {cleanupMsg && <div className="alert ok mt">{cleanupMsg}</div>}
+      </div>
+
+      {/* Recoverable Archive Panel */}
+      {showArchive && (
+        <div className="card mb">
+          <h3>Recoverable Cleanup Archive ({archived.length})</h3>
+          <div className="muted" style={{ fontSize: 12 }}>
+            Invalid videos moved here can be restored or permanently deleted individually. Scripts, story briefs, references, and failed QA reports are never deleted.
+          </div>
+          {archived.length === 0 ? <p className="muted mt">Archive is empty.</p> : (
+            <div className="table-wrap mt">
+              <table>
+                <thead><tr><th>Video</th><th>Project</th><th>Duration</th><th>Detected Reasons</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {archived.map((item) => (
+                    <tr key={item.id}>
+                      <td><strong>{item.title}</strong><div className="muted" style={{ fontSize: 11 }}>{item.provider} · {item.original_role}</div></td>
+                      <td className="muted">{item.project_title || '—'}</td>
+                      <td className="muted">{item.duration_sec ? `${Number(item.duration_sec).toFixed(1)}s` : '0s'}</td>
+                      <td style={{ fontSize: 11 }}>
+                        {(item.cleanup_reasons || []).map((r: string) => <span key={r} className="badge danger" style={{ marginRight: 4, marginBottom: 4 }}>{r}</span>)}
+                      </td>
+                      <td>
+                        <div className="row" style={{ gap: 6 }}>
+                          <button className="btn sm" onClick={() => handleRestore(item.id)}>Restore</button>
+                          <button className="btn sm danger" onClick={() => handlePermanentDelete(item.id, item.title)}>Delete Permanently</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {projects.length > 0 && (
         <div className="card mb">
           <h3>Projects &amp; Selected Render Engine ({projects.length})</h3>
@@ -1515,7 +1661,8 @@ export function LibraryView() {
             <option value="intermediate">Intermediate Assets</option>
             <option value="superseded">Superseded / Legacy</option>
             <option value="failed">Failed Renders</option>
-            <option value="">All Roles</option>
+            <option value="archived">Archived Invalid</option>
+            <option value="">All Active Roles</option>
           </select>
           <select className="select" style={{ width: 180 }} value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">All Asset Types</option>

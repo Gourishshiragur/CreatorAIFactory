@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -179,7 +180,7 @@ class ProjectCreateIn(BaseModel):
     topic: str = Field(default="", max_length=8000)
     screenplay_text: str = Field(default="")
     category: str = "data_engineering"
-    language: str = "en"
+    language: str = "hi"
     format_profile: str = "youtube_long"
     duration_mode: str = "ai_decide"  # "ai_decide" (default) or "custom_exact"
     duration_target_sec: int | None = Field(default=None, ge=6, le=1800)
@@ -201,7 +202,7 @@ class JobCreateIn(BaseModel):
 
 class TrendDiscoverIn(BaseModel):
     query: str = "artificial intelligence OR data engineering"
-    language: str = "en"
+    language: str = "hi"
     category: str | None = None
 
 
@@ -215,6 +216,8 @@ class TTSIn(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
     rate: int = Field(default=0, ge=-5, le=5)
     voice_hint: str = ""
+    language: str = "hi"
+    voice_role: str = "man"
 
 
 class MusicIn(BaseModel):
@@ -236,7 +239,7 @@ class Render2DIn(BaseModel):
 
 
 class Render3DIn(BaseModel):
-    prompt: str = Field(default="Full-body mascot waving in a lit studio stage with orbiting camera and shadows.", max_length=500)
+    prompt: str = Field(default="Full-body mascot waving in a lit studio stage with orbiting camera and shadows.", max_length=16000)
     category: str = "technology"
     character_name: str = "Pipeline Mentor"
     environment: str = "studio_stage"
@@ -482,6 +485,11 @@ def evaluate_providers(db: Session = Depends(get_db)):
     return ProviderIntelligenceService().evaluate_all_providers(db)
 
 
+@router.post("/providers/auto-setup")
+def auto_setup_providers(db: Session = Depends(get_db)):
+    return ProviderIntelligenceService().auto_discover_and_configure(db)
+
+
 @router.post("/providers/select")
 def select_provider(body: dict[str, Any], db: Session = Depends(get_db)):
     return ProviderIntelligenceService().select_best_provider(db, str(body.get("capability") or "llm"), str(body.get("language") or "en"))
@@ -490,6 +498,171 @@ def select_provider(body: dict[str, Any], db: Session = Depends(get_db)):
 @router.get("/intelligence/global-resources")
 def global_resources_catalog():
     return ProviderIntelligenceService().get_global_resource_catalog()
+
+
+@router.get("/providers/sources")
+def list_discovery_sources(db: Session = Depends(get_db)):
+    from app.database.models import DiscoverySource
+    ProviderIntelligenceService().seed_default_sources_if_empty(db)
+    rows = db.query(DiscoverySource).order_by(DiscoverySource.created_at.desc()).all()
+    return {
+        "sources": [
+            {
+                "id": s.id, "source_key": s.source_key, "source_type": s.source_type,
+                "target": s.target, "label": s.label, "enabled": s.enabled,
+                "trust_level": s.trust_level, "check_interval_hours": s.check_interval_hours,
+                "last_checked_at": s.last_checked_at.isoformat() if s.last_checked_at else None,
+                "last_status": s.last_status, "items_found_count": s.items_found_count,
+            }
+            for s in rows
+        ]
+    }
+
+
+@router.post("/providers/sources")
+def add_discovery_source(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.database.models import DiscoverySource
+    target = str(body.get("target") or "").strip()
+    stype = str(body.get("source_type") or "github_search").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="target is required.")
+    skey = str(body.get("source_key") or f"{stype}_{uuid.uuid4().hex[:8]}").strip()[:150]
+    row = DiscoverySource(
+        source_key=skey, source_type=stype, target=target,
+        label=str(body.get("label") or target)[:190],
+        enabled=bool(body.get("enabled", True)),
+        trust_level=str(body.get("trust_level") or "community_discovered"),
+        check_interval_hours=max(1, int(body.get("check_interval_hours") or 24)),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"ok": True, "id": row.id, "source_key": row.source_key}
+
+
+@router.delete("/providers/sources/{source_id}")
+def delete_discovery_source(source_id: str, db: Session = Depends(get_db)):
+    from app.database.models import DiscoverySource
+    row = db.query(DiscoverySource).filter(DiscoverySource.id == source_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Discovery source not found.")
+    db.delete(row)
+    db.commit()
+    return {"ok": True, "deleted_id": source_id}
+
+
+@router.get("/providers/discovered")
+def list_discovered_resources(
+    capability: str | None = None,
+    verification_status: str | None = None,
+    db: Session = Depends(get_db),
+):
+    from app.database.models import DiscoveredResource
+    ProviderIntelligenceService().seed_default_sources_if_empty(db)
+    q = db.query(DiscoveredResource)
+    if verification_status:
+        q = q.filter(DiscoveredResource.verification_status == verification_status)
+    rows = q.order_by(DiscoveredResource.production_enabled.desc(), DiscoveredResource.quality_score.desc()).all()
+    if capability:
+        rows = [r for r in rows if capability in (r.capabilities or [])]
+    return {
+        "count": len(rows),
+        "resources": [
+            {
+                "id": r.id, "resource_key": r.resource_key, "name": r.name,
+                "adapter_type": r.adapter_type, "endpoint_url": r.endpoint_url, "model_id": r.model_id,
+                "capabilities": r.capabilities, "classification": r.classification,
+                "verification_status": r.verification_status, "production_enabled": r.production_enabled,
+                "card_required": r.card_required, "commercial_safe": r.commercial_safe,
+                "license": r.license, "rate_limits": r.rate_limits, "limitations": r.limitations,
+                "evidence": r.evidence, "source_url": r.source_url, "quality_score": r.quality_score,
+                "consecutive_failures": r.consecutive_failures, "auto_discovered": r.auto_discovered,
+                "last_checked_at": r.last_checked_at.isoformat() if r.last_checked_at else None,
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.post("/providers/discovered")
+def register_discovered_resource(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.database.models import DiscoveredResource
+    name = str(body.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="name is required.")
+    rkey = str(body.get("resource_key") or f"custom_{uuid.uuid4().hex[:8]}").strip()[:170]
+    row = DiscoveredResource(
+        resource_key=rkey,
+        name=name,
+        adapter_type=str(body.get("adapter_type") or "openai_compatible"),
+        endpoint_url=str(body.get("endpoint_url") or ""),
+        model_id=str(body.get("model_id") or ""),
+        capabilities=list(body.get("capabilities") or ["general"]),
+        classification=str(body.get("classification") or "UNSAFE_OR_UNVERIFIED"),
+        verification_status="pending_verification",  # NEVER auto-trust!
+        production_enabled=False,
+        card_required=body.get("card_required"),
+        commercial_safe=bool(body.get("commercial_safe", False)),
+        license=str(body.get("license") or "unknown")[:150],
+        rate_limits=str(body.get("rate_limits") or "")[:230],
+        limitations=str(body.get("limitations") or ""),
+        evidence=str(body.get("evidence") or "Registered via config API; awaiting verification."),
+        source_url=str(body.get("source_url") or ""),
+        quality_score=float(body.get("quality_score") or 50.0),
+        auto_discovered=False,
+        extra_config=dict(body.get("extra_config") or {}),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"ok": True, "id": row.id, "resource_key": row.resource_key, "verification_status": row.verification_status, "production_enabled": row.production_enabled}
+
+
+@router.post("/providers/discovered/{resource_id}/verify")
+def verify_discovered_resource(resource_id: str, body: dict[str, Any] = {}, db: Session = Depends(get_db)):
+    from app.database.models import DiscoveredResource
+    row = db.query(DiscoveredResource).filter(DiscoveredResource.id == resource_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Resource not found.")
+    cls = str(body.get("classification") or row.classification).upper()
+    if cls in ("PAID", "FREE_TRIAL", "UNSAFE_OR_UNVERIFIED", "UNAVAILABLE") or body.get("card_required"):
+        row.verification_status = "paid_blocked" if cls in ("PAID", "FREE_TRIAL") else ("discontinued" if cls == "UNAVAILABLE" else "unsafe")
+        row.classification = cls
+        row.production_enabled = False
+        row.evidence = str(body.get("evidence") or f"Blocked during verification ({cls}).")
+        db.commit()
+        return {"ok": True, "enabled": False, "verification_status": row.verification_status}
+    row.classification = cls
+    row.card_required = False
+    row.commercial_safe = bool(body.get("commercial_safe", row.commercial_safe))
+    row.verification_status = "verified"
+    row.production_enabled = bool(body.get("enable_production", True))
+    row.quality_score = float(body.get("quality_score") or row.quality_score)
+    row.evidence = str(body.get("evidence") or "Manually verified free & safe.")
+    row.last_checked_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True, "enabled": row.production_enabled, "verification_status": row.verification_status}
+
+
+@router.post("/providers/discovered/run-cycle")
+def run_dynamic_discovery_cycle(body: dict[str, Any] = {}, db: Session = Depends(get_db)):
+    svc = ProviderIntelligenceService()
+    disc = svc.run_dynamic_discovery(
+        db,
+        max_sources=int(body.get("max_sources") or 4),
+        respect_schedule=bool(body.get("respect_schedule", True)),
+    )
+    rechk = svc.recheck_existing_resources(
+        db,
+        stale_hours=int(body.get("stale_hours") or 24),
+        limit=int(body.get("recheck_limit") or 12),
+    )
+    return {"ok": True, "discovery": disc, "recheck": rechk}
+
+
+@router.get("/providers/discovered/best")
+def get_best_verified_resource(capability: str = Query("video"), db: Session = Depends(get_db)):
+    return ProviderIntelligenceService().select_best_verified_resource(db, capability=capability)
 
 
 @router.post("/intelligence/research")
@@ -503,6 +676,20 @@ def open_research_search(body: dict[str, Any]):
 @router.get("/intelligence/cc0-assets")
 def polyhaven_cc0_assets(asset_type: str = Query("hdris"), limit: int = Query(8)):
     return ProviderIntelligenceService().search_polyhaven_cc0(asset_type=asset_type, limit=limit)
+
+
+@router.post("/production/direct-plan")
+def production_director_plan(body: dict[str, Any]):
+    from app.services.production_profiles import ProductionDirectorManager
+    cat = str(body.get("category") or "horror")
+    default_lang = "en" if ("kid" in cat.lower() or "song" in cat.lower() or "rhyme" in cat.lower()) else "hi"
+    return ProductionDirectorManager().plan_content_direction(
+        category_id=cat,
+        title=str(body.get("title") or ""),
+        prompt=str(body.get("prompt") or body.get("screenplay_text") or ""),
+        language=str(body.get("language") or default_lang),
+        explicit_engine=str(body.get("animation_mode") or "auto_best_quality"),
+    )
 
 
 @router.get("/providers/cloud-video")
@@ -638,6 +825,8 @@ def cloud_video_assemble(body: dict[str, Any]):
         width=int(body.get("width") or 1280),
         height=int(body.get("height") or 720),
         fps=int(body.get("fps") or 24),
+        min_duration_sec=float(body["min_duration_sec"]) if body.get("min_duration_sec") is not None else None,
+        is_preview=bool(body.get("is_preview", False)),
     )
     if res.get("ok"):
         res["video_url"] = f"/media/video/{out_name}"
@@ -864,6 +1053,36 @@ def create_project(body: ProjectCreateIn, db: Session = Depends(get_db)):
     resolved_mode = (body.animation_mode or cat.get("default_animation") or "blender_bpy").strip()
     if resolved_mode == "3d_blender":
         resolved_mode = "blender_bpy"
+    # Double-click idempotency: reuse existing active project + job with identical title & category
+    norm_title = (body.title or "").strip().lower()
+    if body.auto_produce and norm_title:
+        recent_projs = (
+            db.query(ContentProject)
+            .filter(
+                ContentProject.workspace_id == ws.id,
+                ContentProject.category == cat["id"],
+                ContentProject.status.in_(["queued", "running", "waiting_for_provider", "waiting_for_quota"]),
+            )
+            .order_by(ContentProject.created_at.desc())
+            .all()
+        )
+        for ep in recent_projs:
+            if (ep.title or "").strip().lower() == norm_title and ep.animation_mode == resolved_mode:
+                ex_job = (
+                    db.query(ProductionJob)
+                    .filter(
+                        ProductionJob.project_id == ep.id,
+                        ProductionJob.status.in_(["pending", "running", "waiting_for_provider", "waiting_for_quota"]),
+                    )
+                    .order_by(ProductionJob.created_at.desc())
+                    .first()
+                )
+                if ex_job:
+                    return {
+                        "project": _serialize_project(ep, db),
+                        "job": _serialize_job(ex_job),
+                        "reused_existing": True,
+                    }
     # Resolve duration through Lead Orchestrator when AI Decide is active without an explicit override
     resolved_dur = body.duration_target_sec
     eff_mode = body.duration_mode
@@ -1292,8 +1511,30 @@ def render_3d_poc(body: Render3DIn, db: Session = Depends(get_db)):
 
 
 @router.get("/audio/voices")
-def list_voices():
-    return {"sapi5_voices": AudioEngine().list_sapi5_voices(), "kokoro_onnx_installed": False}
+def list_voices(refresh: bool = Query(False)):
+    engine = AudioEngine()
+    sapi = engine.list_sapi5_voices()
+    piper_hi = engine.list_piper_hindi_voices()
+    check = engine.verify_piper_hindi_ready(force_refresh=refresh)
+    hi_ready = bool(check.get("ok"))
+    return {
+        "sapi5_voices": sapi,
+        "piper_hindi_voices": piper_hi,
+        "piper_package_installed": hi_ready or "package is not installed" not in str(check.get("reason", "")),
+        "hindi_voice_ready": hi_ready,
+        "hindi_voice_status": check.get("status", "Hindi Voice: Unavailable — unknown error"),
+        "hindi_voice_reason": check.get("reason", ""),
+        "hindi_verified_models": check.get("verified_models", []),
+        "hindi_role_checks": check.get("role_checks", {}),
+        "hindi_provider": "piper_tts_hindi" if hi_ready else "",
+        "hindi_character_roles": {
+            "man": "hi_IN-rohan-medium",
+            "announcer": "hi_IN-priyamvada-medium (PA filter + echo)",
+            "girl": "hi_IN-priyamvada-medium (pitch-raised child shaping)",
+            "supernatural": "hi_IN-rohan-medium (lowered + eerie echo)",
+        } if hi_ready else {},
+        "kokoro_onnx_installed": False,
+    }
 
 
 @router.post("/audio/tts")
@@ -1301,18 +1542,33 @@ def generate_tts(body: TTSIn, db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     out_wav = get_settings().media_dir / "audio" / f"tts_{ts}.wav"
-    res = AudioEngine().synthesize_tts_sapi5(body.text, out_wav, rate=body.rate, voice_hint=body.voice_hint)
-    if not res.get("ok"):
-        raise HTTPException(status_code=500, detail=res.get("error", "TTS failed"))
+    has_devanagari = any("\u0900" <= ch <= "\u097F" for ch in body.text)
+    use_hindi_piper = body.language.lower().startswith("hi") or has_devanagari
+    engine = AudioEngine()
+    if use_hindi_piper:
+        res = engine.synthesize_tts_piper(body.text, out_wav, voice_role=body.voice_role or "man")
+        if not res.get("ok"):
+            raise HTTPException(
+                status_code=503,
+                detail=f"Hindi Voice: Unavailable — {res.get('error', 'Piper Hindi synthesis failed')}. Refusing to substitute English SAPI5.",
+            )
+        prov = "piper_tts_hindi"
+        lic = "mit_piper_onnx"
+    else:
+        res = engine.synthesize_tts_sapi5(body.text, out_wav, rate=body.rate, voice_hint=body.voice_hint)
+        if not res.get("ok"):
+            raise HTTPException(status_code=500, detail=res.get("error", "TTS failed"))
+        prov = "windows_sapi5"
+        lic = "windows_system_tts"
     asset = MediaAsset(
-        workspace_id=ws.id, asset_type="audio", title=f"TTS: {body.text[:40]}",
+        workspace_id=ws.id, asset_type="audio", title=f"TTS ({prov}): {body.text[:40]}",
         file_path=str(out_wav), mime_type="audio/wav", size_bytes=out_wav.stat().st_size,
-        duration_sec=res["duration_sec"], provider="windows_sapi5", license_type="windows_system_tts", commercial_safe=True,
+        duration_sec=res["duration_sec"], provider=prov, license_type=lic, commercial_safe=True,
     )
     db.add(asset)
     db.commit()
     db.refresh(asset)
-    return {"ok": True, "asset": _serialize_asset(asset)}
+    return {"ok": True, "provider": prov, "model": res.get("model", ""), "voice_role": res.get("voice_role", ""), "asset": _serialize_asset(asset)}
 
 
 @router.post("/audio/music")
@@ -1656,6 +1912,317 @@ def stage_instagram_pack(project_id: str, db: Session = Depends(get_db)):
     return {"ok": True, "record_id": rec.id, "export_pack_size": pack.get("size_bytes", 0)}
 
 
+@router.get("/academy/overview")
+def academy_overview(db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    return AcademyService().get_overview(db)
+
+
+@router.get("/academy/modules")
+def academy_list_modules(track: str | None = None, search: str | None = None, db: Session = Depends(get_db)):
+    from app.database.models import AcademyModule, AcademyProgress
+    from app.services.academy_service import AcademyService
+    AcademyService().seed_academy_if_empty(db)
+    q = db.query(AcademyModule)
+    if track:
+        q = q.filter(AcademyModule.track == track)
+    rows = q.order_by(AcademyModule.module_number.asc()).all()
+    if search:
+        sl = search.lower()
+        rows = [r for r in rows if sl in r.title.lower() or sl in r.summary.lower() or any(sl in str(t).lower() for t in (r.topics or []))]
+    prog_map = {p.item_id: p for p in db.query(AcademyProgress).filter(AcademyProgress.item_type == "module").all()}
+    return {
+        "modules": [
+            {
+                "id": m.id, "module_number": m.module_number, "track": m.track, "slug": m.slug,
+                "title": m.title, "level": m.level, "summary": m.summary, "topics": m.topics,
+                "lesson_content": m.lesson_content, "source_docs": m.source_docs, "verified_date": m.verified_date,
+                "completed": bool(prog_map[m.id].completed) if m.id in prog_map else False,
+                "saved": bool(prog_map[m.id].saved) if m.id in prog_map else False,
+                "assessment_score": prog_map[m.id].assessment_score if m.id in prog_map else None,
+            }
+            for m in rows
+        ]
+    }
+
+
+@router.get("/academy/incidents")
+def academy_list_incidents(domain: str | None = None, search: str | None = None, db: Session = Depends(get_db)):
+    from app.database.models import AcademyIncident
+    from app.services.academy_service import AcademyService
+    AcademyService().seed_academy_if_empty(db)
+    q = db.query(AcademyIncident)
+    if domain:
+        q = q.filter(AcademyIncident.domain == domain)
+    rows = q.order_by(AcademyIncident.created_at.desc()).all()
+    if search:
+        sl = search.lower()
+        rows = [r for r in rows if sl in r.title.lower() or sl in r.domain.lower() or sl in str(r.details).lower()]
+    return {
+        "incidents": [
+            {
+                "id": i.id, "incident_key": i.incident_key, "domain": i.domain, "title": i.title,
+                "severity": i.severity, "source_type": i.source_type, "confidence": i.confidence,
+                "details": i.details,
+            }
+            for i in rows
+        ]
+    }
+
+
+@router.get("/academy/journal")
+def academy_list_journal(search: str | None = None, db: Session = Depends(get_db)):
+    from app.database.models import EngineeringExperience
+    rows = db.query(EngineeringExperience).order_by(EngineeringExperience.created_at.desc()).all()
+    if search:
+        sl = search.lower()
+        rows = [r for r in rows if sl in r.title.lower() or sl in r.agent_or_component.lower() or sl in r.evidence.lower()]
+    return {
+        "entries": [
+            {
+                "id": e.id, "execution_id": e.execution_id, "agent_or_component": e.agent_or_component,
+                "technology": e.technology, "title": e.title, "outcome": e.outcome,
+                "source_type": e.source_type, "confidence": e.confidence,
+                "symptoms": e.symptoms, "evidence": e.evidence, "root_cause": e.root_cause,
+                "resolution": e.resolution, "lessons": e.lessons,
+                "source_code_refs": e.source_code_refs, "occurrences": e.occurrences,
+                "created_at": e.created_at.isoformat() if e.created_at else "",
+            }
+            for e in rows
+        ]
+    }
+
+
+@router.post("/academy/journal/capture")
+def academy_capture_journal(db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    return AcademyService().capture_caif_experiences(db)
+
+
+@router.get("/academy/adrs")
+def academy_list_adrs(db: Session = Depends(get_db)):
+    from app.database.models import ArchitectureDecisionRecord
+    from app.services.academy_service import AcademyService
+    AcademyService().seed_academy_if_empty(db)
+    rows = db.query(ArchitectureDecisionRecord).order_by(ArchitectureDecisionRecord.adr_code.asc()).all()
+    return {
+        "adrs": [
+            {
+                "id": a.id, "adr_code": a.adr_code, "title": a.title, "status": a.status,
+                "problem": a.problem, "alternatives": a.alternatives, "decision": a.decision,
+                "reasoning": a.reasoning, "consequences": a.consequences, "trade_offs": a.trade_offs,
+                "code_refs": a.code_refs, "decision_date": a.decision_date,
+            }
+            for a in rows
+        ]
+    }
+
+
+@router.get("/academy/source-explorer")
+def academy_source_explorer(path: str = Query("")):
+    from app.services.academy_service import AcademyService
+    res = AcademyService().explore_caif_source(path)
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Access denied"))
+    return res
+
+
+@router.post("/academy/progress")
+def academy_upsert_progress(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.database.models import AcademyProgress
+    item_type = str(body.get("item_type") or "module")
+    item_id = str(body.get("item_id") or "").strip()
+    if not item_id:
+        raise HTTPException(status_code=400, detail="item_id is required.")
+    row = db.query(AcademyProgress).filter(AcademyProgress.item_type == item_type, AcademyProgress.item_id == item_id).first()
+    if not row:
+        row = AcademyProgress(item_type=item_type, item_id=item_id)
+        db.add(row)
+    if "completed" in body:
+        row.completed = bool(body["completed"])
+    if "saved" in body:
+        row.saved = bool(body["saved"])
+    if body.get("assessment_score") is not None:
+        row.assessment_score = float(body["assessment_score"])
+    if "notes" in body:
+        row.notes = str(body["notes"])[:2000]
+    db.commit()
+    db.refresh(row)
+    return {"ok": True, "item_type": row.item_type, "item_id": row.item_id, "completed": row.completed, "saved": row.saved, "assessment_score": row.assessment_score}
+
+
+@router.get("/academy/simulations")
+def academy_list_simulations(db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    return {"simulations": AcademyService().list_simulations(db)}
+
+
+@router.post("/academy/simulations/submit")
+def academy_submit_simulation(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    res = AcademyService().submit_simulation(
+        db=db,
+        target_key=str(body.get("target_key") or ""),
+        hypothesis=str(body.get("hypothesis") or ""),
+        unlocked_clues=list(body.get("unlocked_clues") or []),
+        level1=str(body.get("level1_immediate") or ""),
+        level2=str(body.get("level2_engineering") or ""),
+        level3=str(body.get("level3_architect") or ""),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Invalid simulation"))
+    return res
+
+
+@router.get("/academy/design-challenges")
+def academy_list_design_challenges():
+    from app.services.academy_service import AcademyService
+    return {"challenges": AcademyService().list_design_challenges()}
+
+
+@router.post("/academy/design-challenges/submit")
+def academy_submit_design_challenge(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    return AcademyService().submit_design_challenge(
+        db=db,
+        target_key=str(body.get("target_key") or ""),
+        domain=str(body.get("domain") or "data_engineering"),
+        response_text=str(body.get("response_text") or ""),
+        tradeoffs_text=str(body.get("tradeoffs_text") or ""),
+    )
+
+
+@router.get("/academy/competencies")
+def academy_competencies(db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    return AcademyService().get_competencies(db)
+
+
+@router.post("/academy/labs/run-sql")
+def academy_run_sql_lab(body: dict[str, Any]):
+    from app.services.academy_service import AcademyService
+    return AcademyService().run_sql_lab(str(body.get("query") or ""))
+
+
+@router.get("/academy/coverage-matrix")
+def academy_coverage_matrix(db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    return AcademyService().get_coverage_matrix(db)
+
+
+@router.post("/academy/labs/run-python")
+def academy_run_python_lab(body: dict[str, Any]):
+    from app.services.academy_service import AcademyService
+    return AcademyService().run_python_lab(str(body.get("code") or ""))
+
+
+@router.post("/academy/labs/simulate")
+def academy_run_pipeline_simulator(body: dict[str, Any]):
+    from app.services.academy_service import AcademyService
+    return AcademyService().run_pipeline_simulator(str(body.get("sim_type") or "delta_scd2_merge"))
+
+
+@router.get("/academy/modules/{module_number}/lessons")
+def academy_module_lessons(module_number: int, db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    return {"module_number": module_number, "lessons": AcademyService().list_module_lessons(db, module_number)}
+
+
+@router.get("/academy/lessons/{slug_or_id}")
+def academy_lesson_detail(slug_or_id: str, db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    res = AcademyService().get_lesson_detail(db, slug_or_id)
+    if not res:
+        raise HTTPException(status_code=404, detail="Lesson not found")
+    return res
+
+
+@router.post("/academy/lessons/{slug_or_id}/open")
+def academy_lesson_open(slug_or_id: str, db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    res = AcademyService().mark_lesson_opened(db, slug_or_id)
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Lesson not found"))
+    return res
+
+
+@router.post("/academy/lessons/{slug_or_id}/lab-validated")
+def academy_lesson_lab_validated(slug_or_id: str, db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    res = AcademyService().mark_lab_validated(db, slug_or_id)
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Lesson not found"))
+    return res
+
+
+@router.post("/academy/lessons/{slug_or_id}/submit-quiz")
+def academy_lesson_submit_quiz(slug_or_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    res = AcademyService().submit_lesson_quiz(db, slug_or_id, dict(body.get("answers") or {}))
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Invalid quiz submission"))
+    return res
+
+
+@router.post("/academy/lessons/{slug_or_id}/tutor")
+def academy_lesson_tutor(slug_or_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    res = AcademyService().ask_lesson_tutor(
+        db, slug_or_id, str(body.get("question") or ""), str(body.get("level") or "beginner"),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Tutor error"))
+    return res
+
+
+@router.post("/animation/plan-claymation")
+def plan_claymation_endpoint(body: dict[str, Any]):
+    from app.providers.cloud_video import CloudVideoAdapter
+    return CloudVideoAdapter().plan_claymation_production(
+        prompt=str(body.get("prompt") or ""),
+        strategy=str(body.get("strategy") or "auto"),
+        mood=str(body.get("mood") or "mystery"),
+        duration_sec=int(body.get("duration_sec") or 16),
+        characters=body.get("characters"),
+    )
+
+
+@router.post("/resources/adaptive-decision")
+def resources_adaptive_decision(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.hybrid_animation_router import HybridAnimationRouter
+    active_heavy = db.query(ProductionJob).filter(ProductionJob.status == "running").count()
+    return HybridAnimationRouter().evaluate_adaptive_execution(
+        job_type=str(body.get("job_type") or "full_production"),
+        animation_mode=str(body.get("animation_mode") or "auto_best_quality"),
+        duration_sec=int(body.get("duration_sec") or 120),
+        active_heavy_jobs=int(body.get("active_heavy_jobs", active_heavy)),
+        prev_mode=str(body.get("prev_mode") or "local_cpu"),
+        live_probe=bool(body.get("live_probe", False)),
+    )
+
+
+@router.post("/animation/render-claymation")
+def render_claymation_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.ffmpeg_service import FFmpegService
+    cfg = get_settings()
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    dur = max(3, min(30, int(body.get("duration_sec") or 5)))
+    mood = str(body.get("mood") or "kids")
+    preset = str(body.get("quality_preset") or "balanced")
+    out_mp4 = cfg.media_dir / "video" / f"claymation_{preset}_{ts}.mp4"
+    script_py = cfg.storage_dir / "projects" / f"claymation_{ts}.py"
+    music_wav = cfg.media_dir / "audio" / f"clay_music_{ts}.wav"
+    AudioEngine().generate_procedural_music(music_wav, duration_sec=float(dur), mood="horror" if mood == "horror" else "kids")
+    res = Blender3DAnimator().render_claymation_preview(
+        output_mp4=out_mp4, script_path=script_py, duration_sec=dur,
+        quality_preset=preset, mood=mood, audio_path=music_wav if music_wav.is_file() else None,
+    )
+    if res.get("ok"):
+        res["ffprobe"] = FFmpegService().probe(out_mp4)
+        res["video_url"] = _media_url(str(out_mp4))
+    return res
+
+
 @router.get("/analytics")
 def get_analytics(db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
@@ -1707,11 +2274,74 @@ def list_assets(
         q = q.filter(MediaAsset.asset_type == asset_type)
     if asset_role:
         q = q.filter(MediaAsset.asset_role == asset_role)
+    else:
+        q = q.filter(MediaAsset.asset_role != "archived")
     if project_id:
         q = q.filter(MediaAsset.project_id == project_id)
     rows = q.order_by(MediaAsset.created_at.desc()).limit(150).all()
     proj_map = {p.id: p for p in db.query(ContentProject).all()}
     return {"assets": [_serialize_asset(a, proj_map) for a in rows]}
+
+
+@router.get("/assets/audit")
+def audit_library_videos(db: Session = Depends(get_db)):
+    from app.services.library_cleanup import LibraryCleanupService
+    return LibraryCleanupService().audit(db)
+
+
+@router.get("/resources/hybrid-benchmark")
+def get_hybrid_benchmark(run_probe: bool = Query(True)):
+    from app.services.hybrid_animation_router import HybridAnimationRouter
+    return HybridAnimationRouter().benchmark_local_workloads(run_probe=run_probe)
+
+
+@router.get("/resources/hybrid-status")
+def get_hybrid_resource_status(live_probe: bool = Query(False)):
+    from app.services.hybrid_animation_router import HybridAnimationRouter
+    return HybridAnimationRouter().discover_cloud_and_free_resources(live_probe=live_probe)
+
+
+@router.post("/resources/route-animation")
+def route_hybrid_animation(body: dict[str, Any]):
+    from app.services.hybrid_animation_router import HybridAnimationRouter
+    return HybridAnimationRouter().route(
+        category_id=str(body.get("category") or "horror"),
+        duration_sec=int(body.get("duration_sec") or 120),
+        explicit_preference=str(body.get("explicit_preference") or "auto"),
+        live_probe=bool(body.get("live_probe", False)),
+    )
+
+
+@router.post("/assets/clean-invalid")
+def clean_invalid_videos(db: Session = Depends(get_db)):
+    from app.services.library_cleanup import LibraryCleanupService
+    _, ws = _default_workspace(db)
+    return LibraryCleanupService().clean_invalid(db, ws.id)
+
+
+@router.get("/assets/archive")
+def list_archived_videos(db: Session = Depends(get_db)):
+    from app.services.library_cleanup import LibraryCleanupService
+    return {"archived": LibraryCleanupService().list_archive(db)}
+
+
+@router.post("/assets/archive/{asset_id}/restore")
+def restore_archived_video(asset_id: str, db: Session = Depends(get_db)):
+    from app.services.library_cleanup import LibraryCleanupService
+    res = LibraryCleanupService().restore_archived(db, asset_id)
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Not found"))
+    return res
+
+
+@router.delete("/assets/archive/{asset_id}")
+def delete_archived_video_permanently(asset_id: str, db: Session = Depends(get_db)):
+    from app.services.library_cleanup import LibraryCleanupService
+    _, ws = _default_workspace(db)
+    res = LibraryCleanupService().permanent_delete_archived(db, asset_id, ws.id)
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Cannot delete asset"))
+    return res
 
 
 @router.get("/audit-logs")

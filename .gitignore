@@ -46,6 +46,7 @@ storage/jobs/*
 storage/projects/*
 !storage/projects/.gitkeep
 storage/cache/*
+storage/archive/*
 storage/models/*
 !storage/models/.gitkeep
 storage/*.key

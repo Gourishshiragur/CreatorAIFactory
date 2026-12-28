@@ -503,3 +503,200 @@ class MusicTrend(Base):
     original_opportunity: Mapped[str] = mapped_column(Text, default="", nullable=False)
     is_live_api: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class DiscoverySource(Base):
+    """Configurable dynamic discovery sources (GitHub repos/queries, HF Space searches, official docs)."""
+    __tablename__ = "discovery_sources"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    source_key: Mapped[str] = mapped_column(String(160), unique=True, nullable=False, index=True)
+    source_type: Mapped[str] = mapped_column(String(40), nullable=False)  # github_repo, github_search, hf_space_search, official_docs
+    target: Mapped[str] = mapped_column(String(300), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    trust_level: Mapped[str] = mapped_column(String(40), default="seed_directory", nullable=False)  # official, seed_directory, community_discovered
+    check_interval_hours: Mapped[int] = mapped_column(Integer, default=24, nullable=False)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status: Mapped[str] = mapped_column(String(80), default="never_checked", nullable=False)
+    items_found_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class DiscoveredResource(Base):
+    """Persistent dynamic catalogue of free AI resources — never auto-trusted without verification."""
+    __tablename__ = "discovered_resources"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    resource_key: Mapped[str] = mapped_column(String(180), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(220), nullable=False)
+    adapter_type: Mapped[str] = mapped_column(String(60), default="openai_compatible", nullable=False)  # openai_compatible, gradio_space, local_binary, rest_public, manual_only
+    endpoint_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    model_id: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    capabilities: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    classification: Mapped[str] = mapped_column(String(40), default="UNSAFE_OR_UNVERIFIED", nullable=False, index=True)
+    verification_status: Mapped[str] = mapped_column(String(40), default="pending_verification", nullable=False, index=True)
+    # verification_status: pending_verification, verified, degraded, discontinued, unsafe, paid_blocked
+    production_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    card_required: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    commercial_safe: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    license: Mapped[str] = mapped_column(String(160), default="unknown", nullable=False)
+    rate_limits: Mapped[str] = mapped_column(String(240), default="", nullable=False)
+    limitations: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    evidence: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    source_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    quality_score: Mapped[float] = mapped_column(Float, default=50.0, nullable=False)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    auto_discovered: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    extra_config: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
+
+
+class AcademyModule(Base):
+    """Structured Enterprise DE + GenAI + Agentic AI curriculum modules (Modules 1-24)."""
+    __tablename__ = "academy_modules"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    module_number: Mapped[int] = mapped_column(Integer, unique=True, nullable=False, index=True)
+    track: Mapped[str] = mapped_column(String(40), nullable=False, index=True)  # data_engineering, genai, agentic_ai
+    slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    level: Mapped[str] = mapped_column(String(40), default="foundation", nullable=False)  # foundation, intermediate, advanced, architect
+    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    topics: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    lesson_content: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    source_docs: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    verified_date: Mapped[str] = mapped_column(String(20), default="2026-12-28", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class AcademyIncident(Base):
+    """Searchable Production Incident Library teaching root-cause reasoning & troubleshooting."""
+    __tablename__ = "academy_incidents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    incident_key: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
+    domain: Mapped[str] = mapped_column(String(60), nullable=False, index=True)  # ingestion, adf, spark, delta, sql, streaming, genai, agentic, ops
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), default="high", nullable=False)
+    source_type: Mapped[str] = mapped_column(String(60), default="verified_industry_case", nullable=False)  # actual_caif_execution, verified_industry_case, educational_simulation
+    confidence: Mapped[str] = mapped_column(String(30), default="confirmed", nullable=False)  # confirmed, strongly_suspected, unconfirmed, unknown
+    details: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)  # all 16 structured diagnostic fields
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class EngineeringExperience(Base):
+    """Autonomous Engineering Experience Journal fed directly from CAIF's existing execution tables."""
+    __tablename__ = "engineering_experiences"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    fingerprint: Mapped[str] = mapped_column(String(160), unique=True, nullable=False, index=True)
+    execution_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    agent_or_component: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    technology: Mapped[str] = mapped_column(String(80), default="caif", nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(40), default="failure", nullable=False)  # failure, optimization, recovery, info
+    source_type: Mapped[str] = mapped_column(String(60), default="actual_caif_execution", nullable=False)
+    confidence: Mapped[str] = mapped_column(String(30), default="confirmed", nullable=False)
+    symptoms: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    evidence: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    root_cause: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    resolution: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    lessons: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    source_code_refs: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    occurrences: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class ArchitectureDecisionRecord(Base):
+    """Real ADRs explaining CAIF's engineering decisions, alternatives & trade-offs."""
+    __tablename__ = "architecture_decision_records"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    adr_code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="accepted", nullable=False)
+    problem: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    alternatives: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    decision: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    reasoning: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    consequences: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    trade_offs: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    code_refs: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    decision_date: Mapped[str] = mapped_column(String(20), default="2026-12-28", nullable=False)
+
+
+class AcademyProgress(Base):
+    """Persistent learner progress, saved lessons & competency tracking (never fake certificates)."""
+    __tablename__ = "academy_progress"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    item_type: Mapped[str] = mapped_column(String(30), nullable=False, index=True)  # module, incident, adr
+    item_id: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    saved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    assessment_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
+
+
+class SimulationAttempt(Base):
+    """Persistent learner submissions for interactive Production Incident Simulations & Design Challenges."""
+    __tablename__ = "academy_simulation_attempts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    attempt_type: Mapped[str] = mapped_column(String(40), default="incident_simulation", nullable=False, index=True)  # incident_simulation, design_challenge
+    target_key: Mapped[str] = mapped_column(String(140), nullable=False, index=True)
+    domain: Mapped[str] = mapped_column(String(60), default="ops", nullable=False)
+    unlocked_clues: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    hypothesis: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    level1_immediate: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    level2_engineering: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    level3_architect: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    evaluation_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    feedback: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class AcademyLesson(Base):
+    """Deep structured teaching lesson (Lessons A–G) belonging to an AcademyModule (1–24)."""
+    __tablename__ = "academy_lessons"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    module_number: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    lesson_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    slug: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(220), nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(40), default="foundation", nullable=False)  # foundation, intermediate, advanced, architect
+    estimated_minutes: Mapped[int] = mapped_column(Integer, default=35, nullable=False)
+    lesson_a_foundation: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    lesson_b_internal: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    lesson_c_handson: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    lesson_d_enterprise: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    lesson_e_troubleshooting: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    lesson_f_architect: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    lesson_g_assessment: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    caif_source_refs: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    references: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    content_version: Mapped[str] = mapped_column(String(20), default="2.0", nullable=False)
+    verified_date: Mapped[str] = mapped_column(String(20), default="2026-12-28", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class AcademyLessonProgress(Base):
+    """Persistent lesson-level progression gated by validated assessment/lab completion."""
+    __tablename__ = "academy_lesson_progress"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    lesson_slug: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
+    module_number: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(40), default="not_started", nullable=False)
+    # status: not_started, in_progress, completed, assessment_passed, revision_required
+    quiz_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quiz_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_answers: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    lab_validated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)

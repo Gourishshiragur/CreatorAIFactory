@@ -42,6 +42,7 @@ import {
 } from './components/ChannelAndSongViews';
 import { ResourceManagerView, SettingsView } from './components/ResourceAndSettingsViews';
 import { UnifiedStoryWorkspace } from './components/UnifiedStoryWorkspace';
+import { EnterpriseAcademyView } from './components/EnterpriseAcademyView';
 
 interface NavGroup {
   label?: string;
@@ -67,7 +68,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: '📚 MY CONTENT',
     items: [
       { id: 'production', label: 'Projects', icon: <Film size={15} /> },
-      { id: 'academy', label: 'Courses', icon: <GraduationCap size={15} /> },
+      { id: 'academy', label: 'Architect Academy', icon: <GraduationCap size={15} /> },
       { id: 'library', label: 'Video Library', icon: <FolderOpen size={15} /> },
     ],
   },
@@ -237,7 +238,7 @@ export default function App() {
           )}
 
           {tab === 'production' && <ProductionView categories={categories} formats={formats} languages={languages} onRefresh={loadCore} />}
-          {tab === 'academy' && <AcademyView onProduced={() => { loadCore(); setTab('scheduler'); }} />}
+          {tab === 'academy' && <EnterpriseAcademyView onProduced={() => { loadCore(); setTab('scheduler'); }} />}
           {tab === 'library' && <LibraryView />}
           {tab === 'channels' && <ChannelsView />}
           {tab === 'publishing' && <PublishingView />}

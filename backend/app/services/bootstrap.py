@@ -24,7 +24,7 @@ def seed_defaults(db: Session) -> tuple[User, Workspace]:
             monetized_channel=False,
             auto_publish_enabled=False,
             daily_publish_limit=1,
-            default_language="en",
+            default_language="hi",
         )
         db.add(ws)
         db.commit()

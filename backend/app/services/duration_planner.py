@@ -74,6 +74,24 @@ COMPLEXITY_EXPAND_TERMS = (
 )
 COMPLEXITY_COMPACT_TERMS = ("quick", "short", "brief", "teaser", "promo", "recap", "hook only", "mini")
 
+# Categories that must never be silently truncated below 120 seconds for final films.
+CINEMATIC_MIN_120_CATEGORIES = frozenset({
+    "horror", "thriller", "mystery", "suspense",
+    "emotional_stories", "motivational_stories", "kids_animated_stories",
+    "kids_animated_songs", "nursery_rhymes", "music_videos", "animated_songs",
+})
+
+
+def required_min_duration_for_category(category_id: str, format_profile: str = "youtube_long") -> int:
+    """Return mandatory minimum final-film duration (seconds) for a category."""
+    cid = (category_id or "").lower()
+    if cid in CINEMATIC_MIN_120_CATEGORIES:
+        if format_profile in ("youtube_short", "instagram_reel") and cid not in ("horror", "thriller", "mystery", "suspense"):
+            return 30
+        return 120
+    return 120 if format_profile == "youtube_long" else 30
+
+
 # Calibrated from real measured Blender 5.3.1 CPU render on Intel i5-8350U / UHD 620 / 16 GB RAM:
 # 120s @ 640x360, frame_step=2 took ~197s (~1.64s wall-clock per video second).
 BLENDER_CPU_SEC_PER_VIDEO_SEC = 1.65
@@ -144,6 +162,12 @@ class DurationPlanner:
         min_rec, default_target, high_rec, arc_type, guideline_label = CONTENT_DURATION_GUIDELINES.get(
             cat_id, (120, 240, 600, "tech", "General video: 2–10 min")
         )
+        # Horror & cinematic thriller/mystery/suspense stories MUST have an absolute minimum
+        # of 120s for final assembled films, regardless of platform or custom short defaults.
+        hard_min_floor = required_min_duration_for_category(cat_id, platform)
+        if cat_id in ("horror", "thriller", "mystery", "suspense"):
+            min_rec = max(min_rec, 120)
+            default_target = max(default_target, 300)
         is_song = arc_type == "song" or bool(cat.get("requires_singing"))
         is_story = arc_type == "story"
 
@@ -269,16 +293,42 @@ class DurationPlanner:
                 reasons.append(f"Fitted within {fmt['name']} platform limit ({platform_limit}s).")
 
             # Apply user min/max constraints cleanly (guidelines are NOT hard max caps!)
+            if cat_id in ("horror", "thriller", "mystery", "suspense") and target_sec < 120:
+                target_sec = 120
+                reasons.append("Enforced mandatory 120-second minimum for horror/cinematic final films.")
             if target_sec < effective_min:
-                if platform_limit is not None and effective_min > platform_limit:
+                if platform_limit is not None and effective_min > platform_limit and cat_id not in ("horror", "thriller", "mystery", "suspense"):
                     target_sec = platform_limit
                     reasons.append(f"Capped to {fmt['name']} limit ({platform_limit}s); guideline min ({effective_min}s) requires long-form.")
                 else:
                     target_sec = effective_min
                     reasons.append(f"Raised to meet minimum duration requirement ({effective_min}s).")
             if effective_max is not None and target_sec > effective_max:
+                if cat_id in ("horror", "thriller", "mystery", "suspense") and effective_max < 120:
+                    return {
+                        "ok": False,
+                        "conflict": True,
+                        "error": (
+                            f"Duration policy blocked: maximum ({effective_max}s) is below the mandatory 120s "
+                            f"minimum for horror/cinematic final films. Use preview rendering for short clips."
+                        ),
+                        "duration_mode": duration_mode,
+                        "min_required_sec": 120,
+                    }
                 target_sec = effective_max
                 reasons.append(f"Capped to requested maximum duration ({effective_max}s).")
+        if duration_mode == "custom_exact" and cat_id in ("horror", "thriller", "mystery", "suspense") and target_sec < 120:
+            # Explicit conflict — do not silently produce a 5s/16s final horror film
+            return {
+                "ok": False,
+                "conflict": True,
+                "error": (
+                    f"Duration policy blocked: horror/cinematic final films require at least 120s "
+                    f"(received {target_sec}s). Use preview rendering for short technical tests."
+                ),
+                "duration_mode": duration_mode,
+                "min_required_sec": 120,
+            }
 
             # For songs without pre-generated audio, ensure minimum 2 minutes (unless user explicitly overrode platform)
             if is_song and platform_limit is None and min_duration_sec is None and target_sec < 120:
@@ -356,7 +406,11 @@ class DurationPlanner:
             "duration_mode": duration_mode,
             "recommended_duration_sec": target_sec,
             "recommended_duration_label": _fmt_mmss(target_sec),
-            "min_effective_sec": effective_min if platform_limit is None else min(effective_min, platform_limit),
+            "min_effective_sec": (
+                max(hard_min_floor, effective_min)
+                if cat_id in ("horror", "thriller", "mystery", "suspense")
+                else (effective_min if platform_limit is None else min(effective_min, platform_limit))
+            ),
             "max_effective_sec": effective_max,
             "guideline_label": guideline_label,
             "planned_scenes_count": len(scenes),

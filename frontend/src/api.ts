@@ -19,6 +19,10 @@ export const api = {
   overview: () => req<any>('/overview'),
   catalog: () => req<any>('/catalog'),
   resources: () => req<any>('/resources'),
+  hybridBenchmark: (runProbe = true) => req<any>(`/resources/hybrid-benchmark?run_probe=${runProbe}`),
+  hybridStatus: (liveProbe = false) => req<any>(`/resources/hybrid-status?live_probe=${liveProbe}`),
+  routeAnimation: (body: { category: string; duration_sec?: number; explicit_preference?: string; live_probe?: boolean }) =>
+    req<any>('/resources/route-animation', { method: 'POST', body: JSON.stringify(body) }),
   providers: () => req<any>('/providers'),
   providerMatrix: () => req<any>('/providers/matrix'),
   evaluateProviders: () => req<any>('/providers/evaluate', { method: 'POST' }),
@@ -87,6 +91,50 @@ export const api = {
   courses: () => req<any>('/academy/courses'),
   buildCourse: (repoId: string) => req<any>(`/academy/repos/${repoId}/build-course`, { method: 'POST' }),
   produceLessonVideo: (lessonId: string) => req<any>(`/academy/lessons/${lessonId}/produce-video`, { method: 'POST' }),
+  academyOverview: () => req<any>('/academy/overview'),
+  academyModules: (track?: string, search?: string) => {
+    const qs = new URLSearchParams();
+    if (track) qs.set('track', track);
+    if (search) qs.set('search', search);
+    const s = qs.toString();
+    return req<any>(s ? `/academy/modules?${s}` : '/academy/modules');
+  },
+  academyIncidents: (domain?: string, search?: string) => {
+    const qs = new URLSearchParams();
+    if (domain) qs.set('domain', domain);
+    if (search) qs.set('search', search);
+    const s = qs.toString();
+    return req<any>(s ? `/academy/incidents?${s}` : '/academy/incidents');
+  },
+  academyJournal: (search?: string) => req<any>(search ? `/academy/journal?search=${encodeURIComponent(search)}` : '/academy/journal'),
+  captureAcademyJournal: () => req<any>('/academy/journal/capture', { method: 'POST' }),
+  academyAdrs: () => req<any>('/academy/adrs'),
+  academySource: (path = '') => req<any>(path ? `/academy/source-explorer?path=${encodeURIComponent(path)}` : '/academy/source-explorer'),
+  saveAcademyProgress: (body: { item_type: string; item_id: string; completed?: boolean; saved?: boolean; notes?: string; assessment_score?: number }) =>
+    req<any>('/academy/progress', { method: 'POST', body: JSON.stringify(body) }),
+  academySimulations: () => req<any>('/academy/simulations'),
+  submitAcademySimulation: (body: any) => req<any>('/academy/simulations/submit', { method: 'POST', body: JSON.stringify(body) }),
+  academyDesignChallenges: () => req<any>('/academy/design-challenges'),
+  submitAcademyDesignChallenge: (body: any) => req<any>('/academy/design-challenges/submit', { method: 'POST', body: JSON.stringify(body) }),
+  academyCompetencies: () => req<any>('/academy/competencies'),
+  academyRunSqlLab: (query: string) => req<any>('/academy/labs/run-sql', { method: 'POST', body: JSON.stringify({ query }) }),
+  academyRunPythonLab: (code: string) => req<any>('/academy/labs/run-python', { method: 'POST', body: JSON.stringify({ code }) }),
+  academySimulatePipeline: (sim_type: string) => req<any>('/academy/labs/simulate', { method: 'POST', body: JSON.stringify({ sim_type }) }),
+  academyModuleLessons: (moduleNumber: number) => req<any>(`/academy/modules/${moduleNumber}/lessons`),
+  academyLessonDetail: (slugOrId: string) => req<any>(`/academy/lessons/${encodeURIComponent(slugOrId)}`),
+  academyOpenLesson: (slugOrId: string) => req<any>(`/academy/lessons/${encodeURIComponent(slugOrId)}/open`, { method: 'POST' }),
+  academyValidateLessonLab: (slugOrId: string) => req<any>(`/academy/lessons/${encodeURIComponent(slugOrId)}/lab-validated`, { method: 'POST' }),
+  academySubmitLessonQuiz: (slugOrId: string, answers: Record<string, number>) =>
+    req<any>(`/academy/lessons/${encodeURIComponent(slugOrId)}/submit-quiz`, { method: 'POST', body: JSON.stringify({ answers }) }),
+  academyAskTutor: (slugOrId: string, question: string, level: string) =>
+    req<any>(`/academy/lessons/${encodeURIComponent(slugOrId)}/tutor`, { method: 'POST', body: JSON.stringify({ question, level }) }),
+  adaptiveDecision: (body: { job_type?: string; animation_mode?: string; duration_sec?: number; live_probe?: boolean }) =>
+    req<any>('/resources/adaptive-decision', { method: 'POST', body: JSON.stringify(body) }),
+  planClaymation: (body: { prompt: string; strategy?: string; mood?: string; duration_sec?: number }) =>
+    req<any>('/animation/plan-claymation', { method: 'POST', body: JSON.stringify(body) }),
+  academyCoverageMatrix: () => req<any>('/academy/coverage-matrix'),
+  renderClaymation: (body: { duration_sec?: number; quality_preset?: string; mood?: string }) =>
+    req<any>('/animation/render-claymation', { method: 'POST', body: JSON.stringify(body) }),
 
   publishing: () => req<any>('/publishing'),
   youtubeAuthUrl: () => req<any>('/publishing/youtube/auth-url'),
@@ -104,6 +152,11 @@ export const api = {
     const s = qs.toString();
     return req<any>(s ? `/assets?${s}` : '/assets');
   },
+  auditLibrary: () => req<any>('/assets/audit'),
+  cleanInvalidVideos: () => req<any>('/assets/clean-invalid', { method: 'POST' }),
+  archivedVideos: () => req<any>('/assets/archive'),
+  restoreArchivedVideo: (id: string) => req<any>(`/assets/archive/${id}/restore`, { method: 'POST' }),
+  deleteArchivedVideo: (id: string) => req<any>(`/assets/archive/${id}`, { method: 'DELETE' }),
   auditLogs: () => req<any>('/audit-logs'),
 
   channels: () => req<any>('/channels'),

@@ -28,7 +28,7 @@ from app.providers.llm_router import LLMRouter, get_provider_catalog
 from app.services.animator_2d import Procedural2DAnimator
 from app.services.animator_3d import Blender3DAnimator
 from app.services.audio_engine import AudioEngine
-from app.services.duration_planner import DurationPlanner
+from app.services.duration_planner import DurationPlanner, required_min_duration_for_category
 from app.services.production_profiles import build_scene_audio_plan, get_production_profile
 from app.services.github_academy import GitHubAcademyService
 from app.services.publishing_service import PublishingService, compute_publish_hash
@@ -254,19 +254,36 @@ class ContentStrategistAgent(BaseAgent):
                      ["category_catalog", "format_profiles"], ["fact_check"])
 
     def execute(self, payload: dict[str, Any], ctx: AgentContext) -> AgentResult:
+        from app.services.production_profiles import ProductionDirectorManager
+
         cat = get_category(str(payload.get("category") or "entertainment"))
-        fmt = FORMAT_PROFILES.get(str(payload.get("format_profile") or "youtube_short"), FORMAT_PROFILES["youtube_short"])
-        resolved_mode = str(payload.get("animation_mode") or cat.get("default_animation") or "blender_bpy")
+        fmt = FORMAT_PROFILES.get(str(payload.get("format_profile") or "youtube_long"), FORMAT_PROFILES["youtube_long"])
+        lang = str(payload.get("language") or ("en" if cat.get("made_for_kids") else "hi"))
+        requested_mode = str(payload.get("animation_mode") or "auto_best_quality")
+        direction = ProductionDirectorManager().plan_content_direction(
+            category_id=cat["id"],
+            title=str(payload.get("title") or ""),
+            prompt=str(payload.get("screenplay_text") or payload.get("topic") or ""),
+            language=lang,
+            explicit_engine=requested_mode,
+        )
+        ctx.state["production_direction"] = direction
         strategy = {
             "category": cat["id"],
             "format_profile": fmt["id"],
             "aspect_ratio": fmt["aspect_ratio"],
             "resolution": fmt["resolution"],
             "tone": cat["tone"],
-            "animation_mode": resolved_mode,
-            "music_mood": "kids" if cat.get("made_for_kids") else ("horror" if cat["id"] == "horror" else ("mystery" if cat["id"] in ("mystery", "thriller", "suspense") else ("tech" if cat["id"] in ("data_engineering", "artificial_intelligence", "technology") else "uplifting"))),
+            "language": lang,
+            "animation_mode": direction["primary_engine"] if requested_mode != "auto_best_quality" else "auto_best_quality",
+            "visual_priority_waterfall": direction["visual_priority_waterfall"],
+            "music_mood": direction["music"]["mood"],
+            "music_volume": direction["music"]["volume"],
+            "sfx_palette": direction["sfx_palette"],
+            "voice_direction": direction["voice_direction"],
+            "rationale": direction["rationale"],
         }
-        return AgentResult(True, strategy, "local_rule_engine", "category_catalog", ["category_catalog", "format_profiles"])
+        return AgentResult(True, strategy, "local_rule_engine", "production_director_manager", ["production_director_manager", "category_catalog", "format_profiles"])
 
 
 class ScriptwriterLyricsAgent(BaseAgent):
@@ -598,12 +615,21 @@ class Animation3DAgent(BaseAgent):
         out_mp4 = cfg.media_dir / "video" / f"caif_3d_{(ctx.project_id or 'preview')[:8]}_{(ctx.job_id or 'run')[:6]}.mp4"
         audio_path = Path(ctx.state["mixed_audio_path"]) if ctx.state.get("mixed_audio_path") else None
         b3d = Blender3DAnimator()
-        planned_dur = ctx.state.get("planned_duration_sec") if payload.get("duration_mode") == "ai_decide" and not payload.get("duration_target_sec") else None
-        resolved_dur = int(planned_dur or (proj.duration_target_sec if proj else 0) or payload.get("duration_target_sec") or 4)
+        cat_id = proj.category if proj else str(payload.get("category") or "technology")
+        fmt_id = (proj.format_profile if proj else None) or str(payload.get("format_profile") or "youtube_long")
+        min_req = required_min_duration_for_category(cat_id, fmt_id)
+        is_explicit_preview = bool(payload.get("is_preview", False))
+        is_custom_short_tech = (
+            str(payload.get("duration_mode") or "") == "custom_exact"
+            and cat_id not in ("horror", "thriller", "mystery", "suspense", "kids_animated_songs", "nursery_rhymes", "music_videos", "animated_songs")
+        )
+        planned_dur = ctx.state.get("planned_duration_sec")
+        cand_dur = int(planned_dur or (proj.duration_target_sec if proj else 0) or payload.get("duration_target_sec") or 0)
+        resolved_dur = cand_dur if (is_explicit_preview or is_custom_short_tech) and cand_dur > 0 else max(cand_dur, min_req)
         res = b3d.render(
             script_path=script_path,
             output_mp4=out_mp4,
-            category_id=proj.category if proj else str(payload.get("category") or "technology"),
+            category_id=cat_id,
             duration_sec=resolved_dur,
             fps=fmt["fps"],
             width=w,
@@ -639,18 +665,21 @@ class Animation3DAgent(BaseAgent):
                 res.get("error", "Blender 3D render failed — refusing to silently downgrade to 2D."),
                 waiting=is_missing,
             )
+        rendered_dur = float(res.get("duration_sec") or 0.0)
+        shortfall = (not is_explicit_preview and not is_custom_short_tech) and (rendered_dur + 0.5 < float(min_req))
+        asset_role = "preview" if (is_explicit_preview or shortfall) else "final"
         asset = MediaAsset(
             workspace_id=ctx.workspace_id,
             project_id=ctx.project_id,
             job_id=ctx.job_id,
-            version_id=f"v_{(ctx.job_id or 'run')[:6]}",
-            asset_role="final",
+            version_id=f"{asset_role}_{(ctx.job_id or 'run')[:6]}",
+            asset_role=asset_role,
             asset_type="video",
-            title=f"3D Animated Video ({res.get('backend', 'blender_bpy')}) — {proj.title if proj else 'Render'}",
+            title=f"3D {'Preview' if asset_role == 'preview' else 'Animated Video'} ({res.get('backend', 'blender_bpy')}) — {proj.title if proj else 'Render'}",
             file_path=str(out_mp4),
             mime_type="video/mp4",
             size_bytes=res["size_bytes"],
-            duration_sec=res.get("duration_sec", 0.0),
+            duration_sec=rendered_dur,
             width=res.get("width", w),
             height=res.get("height", h),
             sha256_hash=_sha256_file(out_mp4),
@@ -664,9 +693,19 @@ class Animation3DAgent(BaseAgent):
         ctx.db.refresh(asset)
         ctx.state["final_video_path"] = str(out_mp4)
         ctx.state["final_video_asset_id"] = asset.id
-        if proj:
+        ctx.state["final_video_asset_role"] = asset_role
+        if proj and asset_role == "final":
             proj.final_video_asset_id = asset.id
             ctx.db.commit()
+        if shortfall:
+            return AgentResult(
+                False,
+                {"asset_id": asset.id, "path": str(out_mp4), "duration_sec": rendered_dur, "min_required_sec": min_req, "asset_role": "preview"},
+                "local_tool",
+                res.get("backend", "blender_bpy"),
+                ["blender_script_gen", res.get("backend", "blender_bpy")],
+                f"Rendered video is {rendered_dur:.1f}s, below required minimum {min_req}s; tagged as preview, not completed final film.",
+            )
         return AgentResult(
             True,
             {
@@ -786,7 +825,36 @@ class AIVideoGenerationAgent(BaseAgent):
 
         ctx.state["scene_clips"] = clips_out
         ctx.state["video_provider_used"] = clips_out[0].get("provider", "hf_zerogpu_video") if clips_out else "hf_zerogpu_video"
-        return AgentResult(True, {"rendered_scenes": len(clips_out), "clips": clips_out}, "api_external", ctx.state["video_provider_used"], [ctx.state["video_provider_used"]])
+        total_clip_sec = sum(float(c.get("duration_sec") or 0.0) for c in clips_out)
+        cat_id = proj.category if proj else str(payload.get("category") or "horror")
+        fmt_id = (proj.format_profile if proj else None) or str(payload.get("format_profile") or "youtube_long")
+        target_total_sec = float(
+            payload.get("min_duration_sec")
+            or ctx.state.get("planned_duration_sec")
+            or (proj.duration_target_sec if proj else 0)
+            or required_min_duration_for_category(cat_id, fmt_id)
+        )
+        is_preview_req = bool(payload.get("is_preview", False))
+        if (not is_preview_req) and total_clip_sec + 0.5 < target_total_sec:
+            return AgentResult(
+                False,
+                {
+                    "rendered_scenes": len(clips_out),
+                    "total_rendered_sec": round(total_clip_sec, 2),
+                    "target_total_sec": round(target_total_sec, 2),
+                    "clips": clips_out,
+                    "asset_role": "preview",
+                },
+                "api_external",
+                ctx.state["video_provider_used"],
+                [ctx.state["video_provider_used"]],
+                (
+                    f"Incomplete AI video coverage: rendered {total_clip_sec:.1f}s across {len(clips_out)} clip(s), "
+                    f"below required {target_total_sec:.0f}s film target. Saved as preview clips only — never final."
+                ),
+                waiting=True,
+            )
+        return AgentResult(True, {"rendered_scenes": len(clips_out), "total_rendered_sec": round(total_clip_sec, 2), "clips": clips_out}, "api_external", ctx.state["video_provider_used"], [ctx.state["video_provider_used"]])
 
 
 class ProviderIntelligenceAgent(BaseAgent):
@@ -827,11 +895,21 @@ class VoiceTTSAgent(BaseAgent):
         available_voices = engine.list_sapi5_voices()
         voice_hint = ""
         voice_lang_match = True
+        voice_provider_used = "windows_sapi5"
+        voice_license = "windows_system_tts"
         if lang == "hi":
             piper_hi = engine.list_piper_hindi_voices()
             if piper_hi:
-                res = engine.synthesize_tts_piper(text, out_wav, voice_role="man")
+                cat_low = str(payload.get("category") or "").lower()
+                is_dark_story = any(k in cat_low for k in ("horror", "thriller", "mystery", "suspense"))
+                res = engine.synthesize_tts_piper(
+                    text, out_wav,
+                    voice_role="narrator" if is_dark_story else "man",
+                    delivery="opening" if is_dark_story else "neutral",
+                )
                 voice_lang_match = bool(res.get("ok"))
+                voice_provider_used = "piper_tts_hindi"
+                voice_license = "mit_piper_onnx"
                 ctx.state["voice_language_match"] = voice_lang_match
             else:
                 hi_voices = [v for v in available_voices if "hi-in" in str(v.get("culture", "")).lower() or "hindi" in str(v.get("name", "")).lower()]
@@ -892,14 +970,15 @@ class VoiceTTSAgent(BaseAgent):
                         s["duration_sec"] = per
         asset = MediaAsset(
             workspace_id=ctx.workspace_id, project_id=ctx.project_id, asset_type="audio",
-            title="Narration TTS Track", file_path=str(out_wav), mime_type="audio/wav",
+            title="Baritone Narration TTS Track" if voice_provider_used == "piper_tts_hindi" else "Narration TTS Track",
+            file_path=str(out_wav), mime_type="audio/wav",
             size_bytes=out_wav.stat().st_size, duration_sec=res["duration_sec"],
-            sha256_hash=_sha256_file(out_wav), provider="windows_sapi5",
-            license_type="windows_system_tts", commercial_safe=True,
+            sha256_hash=_sha256_file(out_wav), provider=voice_provider_used,
+            license_type=voice_license, commercial_safe=True,
         )
         ctx.db.add(asset)
         ctx.db.commit()
-        return AgentResult(True, {"path": str(out_wav), "duration_sec": res["duration_sec"], "lipsync_frames": len(env)}, "local_tool", "windows_sapi5", ["windows_sapi5", "lipsync_extractor"])
+        return AgentResult(True, {"path": str(out_wav), "duration_sec": res["duration_sec"], "lipsync_frames": len(env), "provider": voice_provider_used}, "local_tool", voice_provider_used, [voice_provider_used, "lipsync_extractor"])
 
 
 class MusicAgent(BaseAgent):
@@ -910,7 +989,8 @@ class MusicAgent(BaseAgent):
     def execute(self, payload: dict[str, Any], ctx: AgentContext) -> AgentResult:
         cfg = get_settings()
         cat = get_category(str(payload.get("category") or "entertainment"))
-        mood = "kids" if cat.get("made_for_kids") else ("horror" if cat["id"] == "horror" else ("mystery" if cat["id"] in ("mystery", "thriller", "suspense") else ("tech" if cat["id"] in ("data_engineering", "artificial_intelligence", "technology") else "uplifting")))
+        dir_plan = ctx.state.get("production_direction") or {}
+        mood = str((dir_plan.get("music") or {}).get("mood") or ("kids" if cat.get("made_for_kids") else ("horror" if cat["id"] == "horror" else ("mystery" if cat["id"] in ("mystery", "thriller", "suspense") else ("tech" if cat["id"] in ("data_engineering", "artificial_intelligence", "technology") else "uplifting")))))
         planned_dur = float(ctx.state.get("planned_duration_sec") or 0.0)
         narr_dur = float(ctx.state.get("narration_duration") or 0.0)
         explicit_dur = float(payload.get("duration_target_sec") or 0.0)
@@ -966,27 +1046,41 @@ class SoundDesignAgent(BaseAgent):
         roles_used: list[str] = []
 
         if lang == "hi" and piper_voices and segments:
+            import re
+            deliveries = ["opening", "suspense", "ghost", "suspense", "chase", "revelation", "climax"]
             for idx, seg in enumerate(segments):
                 line_text = str(seg.get("text") or "").strip()
                 if not line_text:
                     continue
-                role = self._detect_speaker_role(line_text, idx, is_horror)
-                seg_wav = job_dir / f"dlg_{idx + 1:02d}_{role}.wav"
-                tts_res = engine.synthesize_tts_piper(line_text, seg_wav, voice_role=role)
-                if tts_res.get("ok"):
-                    dur = float(tts_res.get("duration_sec") or 2.5)
-                    stems.append({"path": str(seg_wav), "start_sec": cursor_sec, "volume": 1.15})
-                    roles_used.append(role)
-                    cursor_sec += dur + 0.55
+                delivery = deliveries[min(idx, len(deliveries) - 1)] if is_horror else "neutral"
+                # Separate Layer 1 (deep baritone narrator storytelling) from Layer 2 (quoted character dialogue)
+                parts = [p.strip() for p in re.split(r'([“"].*?[”"])', line_text) if p.strip()]
+                for p_idx, part in enumerate(parts):
+                    is_quote = (part.startswith('"') and part.endswith('"')) or (part.startswith("“") and part.endswith("”"))
+                    clean_txt = part.strip('“”"').strip()
+                    if not clean_txt:
+                        continue
+                    if is_quote:
+                        role = self._detect_speaker_role(line_text, idx, is_horror)
+                    else:
+                        role = "narrator" if is_horror else "man"
+                    seg_wav = job_dir / f"dlg_{idx + 1:02d}_{p_idx + 1}_{role}.wav"
+                    tts_res = engine.synthesize_tts_piper(clean_txt, seg_wav, voice_role=role, delivery=delivery if role == "narrator" else "neutral")
+                    if tts_res.get("ok"):
+                        dur = float(tts_res.get("duration_sec") or 2.5)
+                        stems.append({"path": str(seg_wav), "start_sec": cursor_sec, "volume": 1.18 if role == "narrator" else 1.24})
+                        roles_used.append(role)
+                        cursor_sec += dur + (0.75 if is_quote else 0.55)
             ctx.state["voice_language_match"] = len(roles_used) > 0
-            total_dur = max(cursor_sec + 1.2, float(ctx.state.get("planned_duration_sec") or 0.0) if payload.get("duration_mode") == "custom_exact" else cursor_sec + 1.2)
+            total_dur = max(cursor_sec + 1.5, float(ctx.state.get("planned_duration_sec") or 0.0) if payload.get("duration_mode") == "custom_exact" else cursor_sec + 1.5)
             if mus and mus.is_file():
                 stems.append({"path": str(mus), "start_sec": 0.0, "volume": 0.24})
-            # Layered category SFX cues
+            # Layered category SFX cues including distant railway train whistle
             sfx_kinds = (
-                [("train_rumble", 0.0, 0.34, min(12.0, total_dur)), ("whisper_wind", 0.5, 0.28, min(10.0, total_dur)),
-                 ("footsteps", 1.2, 0.42, 4.2), ("door_slam", max(2.0, total_dur * 0.55), 0.65, 1.6),
-                 ("heartbeat", max(2.5, total_dur * 0.68), 0.48, 4.5), ("horror_impact", max(1.0, total_dur - 2.8), 0.72, 2.4)]
+                [("train_rumble", 0.0, 0.30, min(14.0, total_dur)), ("train_whistle", min(6.0, total_dur * 0.14), 0.38, 4.2),
+                 ("whisper_wind", 0.5, 0.26, min(12.0, total_dur)),
+                 ("footsteps", 1.2, 0.40, 4.2), ("door_slam", max(2.0, total_dur * 0.55), 0.62, 1.6),
+                 ("heartbeat", max(2.5, total_dur * 0.68), 0.46, 4.5), ("horror_impact", max(1.0, total_dur - 2.8), 0.70, 2.4)]
                 if is_horror
                 else [("whoosh", 0.2, 0.35, 0.45), ("chime", max(1.0, total_dur - 1.5), 0.35, 0.65)]
             )
@@ -1049,28 +1143,39 @@ class VideoDirectorEditorAgent(BaseAgent):
 
         if scene_clips:
             ar = proj.aspect_ratio if proj else str(payload.get("aspect_ratio") or "16:9")
+            cat_id = proj.category if proj else str(payload.get("category") or "horror")
+            fmt_id = (proj.format_profile if proj else None) or str(payload.get("format_profile") or "youtube_long")
+            min_req_sec = float(
+                payload.get("min_duration_sec")
+                or required_min_duration_for_category(cat_id, fmt_id)
+            )
+            is_preview_req = bool(payload.get("is_preview", False))
             w, h = (480, 768) if ar == "9:16" else (832, 480)
             out_mp4 = cfg.media_dir / "video" / f"caif_ai_{(ctx.project_id or 'film')[:8]}_{(ctx.job_id or 'run')[:6]}.mp4"
             res = CloudVideoAdapter().assemble_cinematic_film(
                 clips=scene_clips, output_mp4=out_mp4, master_audio_wav=mixed_audio,
                 width=w, height=h, fps=24,
+                min_duration_sec=None if is_preview_req else min_req_sec,
+                is_preview=is_preview_req,
             )
             if not res.get("ok"):
                 return AgentResult(False, res, "local_tool", "cloud_video_assembler", ["cloud_video_assembler"], res.get("error", "Assembly failed"))
             prov = str(ctx.state.get("video_provider_used") or "hf_zerogpu_video")
             probe = res.get("ffprobe") or {}
+            actual_dur = float(probe.get("duration_sec") or 0.0)
+            asset_role = str(res.get("asset_role") or "preview")
             asset = MediaAsset(
                 workspace_id=ctx.workspace_id,
                 project_id=ctx.project_id,
                 job_id=ctx.job_id,
-                version_id=f"final_{(ctx.job_id or 'run')[:6]}",
-                asset_role="final",
+                version_id=f"{asset_role}_{(ctx.job_id or 'run')[:6]}",
+                asset_role=asset_role,
                 asset_type="video",
-                title=f"AI Cinematic Video ({prov}) — {proj.title if proj else 'Film'}",
+                title=f"AI Cinematic {'Preview' if asset_role == 'preview' else 'Video'} ({prov}) — {proj.title if proj else 'Film'}",
                 file_path=str(out_mp4),
                 mime_type="video/mp4",
                 size_bytes=out_mp4.stat().st_size,
-                duration_sec=float(probe.get("duration_sec") or 0.0),
+                duration_sec=actual_dur,
                 width=int(probe.get("width") or w),
                 height=int(probe.get("height") or h),
                 sha256_hash=_sha256_file(out_mp4),
@@ -1084,7 +1189,8 @@ class VideoDirectorEditorAgent(BaseAgent):
             ctx.db.refresh(asset)
             ctx.state["final_video_path"] = str(out_mp4)
             ctx.state["final_video_asset_id"] = asset.id
-            if proj:
+            ctx.state["final_video_asset_role"] = asset_role
+            if proj and asset_role == "final":
                 proj.final_video_asset_id = asset.id
                 ctx.db.commit()
             visual_qa: dict[str, Any] = {}
@@ -1093,7 +1199,16 @@ class VideoDirectorEditorAgent(BaseAgent):
                 visual_qa = ToolRegistryService().analyze_video_visual_qa(out_mp4)
             except Exception as v_exc:
                 visual_qa = {"ok": False, "skipped": str(v_exc)[:120]}
-            return AgentResult(True, {**probe, "loudness": res.get("loudness"), "visual_qa": visual_qa, "clips_assembled": len(scene_clips), "asset_id": asset.id}, "local_tool", "cloud_video_assembler", ["cloud_video_assembler", "ffprobe", "volumedetect", "opencv", "pyscenedetect"])
+            if res.get("duration_shortfall"):
+                return AgentResult(
+                    False,
+                    {**probe, "asset_role": "preview", "duration_shortfall": True, "audio_truncated": res.get("audio_truncated"), "min_duration_sec": min_req_sec, "asset_id": asset.id},
+                    "local_tool",
+                    "cloud_video_assembler",
+                    ["cloud_video_assembler", "ffprobe", "volumedetect"],
+                    f"Assembled video is {actual_dur:.1f}s (< required {min_req_sec:.0f}s); tagged as preview and blocked from final completion.",
+                )
+            return AgentResult(True, {**probe, "asset_role": asset_role, "loudness": res.get("loudness"), "visual_qa": visual_qa, "clips_assembled": len(scene_clips), "asset_id": asset.id}, "local_tool", "cloud_video_assembler", ["cloud_video_assembler", "ffprobe", "volumedetect", "opencv", "pyscenedetect"])
 
         vpath = Path(ctx.state["final_video_path"]) if ctx.state.get("final_video_path") else None
         if not vpath or not vpath.exists():
@@ -1120,12 +1235,16 @@ class QualityAssuranceAgent(BaseAgent):
         assets = ctx.db.query(MediaAsset).filter(MediaAsset.project_id == proj.id).all()
         dp = ctx.state.get("duration_plan") or {}
         scenes = ctx.state.get("scenes", [])
-        is_horror_long = proj.category == "horror" and (proj.format_profile == "youtube_long" or proj.animation_mode in ("blender_bpy", "3d_blender"))
+        is_cinematic_story = proj.category in ("horror", "thriller", "mystery", "suspense")
+        floor_min = float(required_min_duration_for_category(proj.category, proj.format_profile or "youtube_long"))
         min_req = payload.get("min_duration_sec")
-        if min_req is None and is_horror_long:
-            min_req = 120.0
+        if is_cinematic_story:
+            # Never let unset format_profile, auto_best_quality, or ai_video_cloud bypass the 120s floor.
+            min_req = max(120.0, float(min_req)) if min_req is not None else 120.0
         elif min_req is None and payload.get("duration_mode") == "ai_decide":
-            min_req = dp.get("min_effective_sec")
+            min_req = dp.get("min_effective_sec") or floor_min
+        elif min_req is None:
+            min_req = floor_min
         vid_asset = ctx.db.query(MediaAsset).filter(MediaAsset.id == ctx.state.get("final_video_asset_id")).first() if ctx.state.get("final_video_asset_id") else None
         qa = QualityAssuranceService().inspect_project_video(
             proj,
@@ -1135,14 +1254,14 @@ class QualityAssuranceAgent(BaseAgent):
             min_duration_sec=float(min_req) if min_req is not None else None,
             expected_audio_duration_sec=ctx.state.get("song_audio_duration_sec"),
             scene_plan=scenes,
-            require_complete_ending=bool(payload.get("require_complete_ending", is_horror_long)),
+            require_complete_ending=bool(payload.get("require_complete_ending", is_cinematic_story)),
             script_text=str(ctx.state.get("full_narration") or ""),
             expected_language=proj.language,
             expected_engine=proj.animation_mode,
             actual_video_provider=vid_asset.provider if vid_asset else "",
             expected_min_scenes=int(ctx.state.get("screenplay_sequences_expected") or 0),
             voice_language_match=ctx.state.get("voice_language_match"),
-            require_dialogue_audio=is_horror_long,
+            require_dialogue_audio=is_cinematic_story,
         )
         qr = QualityReport(
             project_id=proj.id,
@@ -1156,7 +1275,11 @@ class QualityAssuranceAgent(BaseAgent):
             revision_stage=qa["revision_stage"],
         )
         ctx.db.add(qr)
-        proj.status = "qa_passed" if qa["passed"] else "needs_revision"
+        if not qa["passed"] and vid_asset and vid_asset.asset_role == "final":
+            # Demote failed renders from final to preview so incomplete films never masquerade as finished
+            if any("below required minimum" in d.lower() for d in qa["defects"]):
+                vid_asset.asset_role = "preview"
+        proj.status = "qa_passed" if qa["passed"] else "blocked"
         ctx.db.commit()
         ctx.state["qa_passed"] = qa["passed"]
         ctx.state["qa_revision_stage"] = qa["revision_stage"]
@@ -1222,16 +1345,105 @@ class ThumbnailAgent(BaseAgent):
 
 class SEOAgent(BaseAgent):
     spec = AgentSpec(24, "seo", "SEO Agent", "Quality, Publishing & Growth",
-                     "Generates titles, descriptions, tags, keywords, and chapter timestamps.",
+                     "Generates YouTube-optimized titles, descriptions, hashtags, chapter timestamps, and rich tags up to YouTube's 500-char limit.",
                      ["metadata_builder"], ["scriptwriter_lyrics"])
+
+    def _build_youtube_tags(self, title: str, cat_id: str, group: str, lang: str, is_short: bool) -> list[str]:
+        cat_tag_packs: dict[str, list[str]] = {
+            "horror": [
+                "horror story", "scary story", "hindi horror story", "bhoot ki kahani", "darawni kahani",
+                "supernatural thriller", "ghost story", "haunted train", "platform number 0", "midnight horror",
+                "horror storytelling", "scary hindi story", "indian horror", "suspense thriller", "creepy story",
+                "डर की कहानी", "भूतिया कहानी", "हिंदी हॉरर",
+            ],
+            "thriller": ["thriller story", "suspense story", "hindi thriller", "mystery thriller", "plot twist", "cinematic story"],
+            "mystery": ["mystery story", "hindi mystery", "unsolved mystery", "detective story", "suspense"],
+            "data_engineering": [
+                "data engineering", "azure data engineering", "databricks", "pyspark", "apache spark",
+                "sql tutorial", "delta lake", "etl pipeline", "data warehouse", "data engineering interview",
+                "python for data engineering", "azure data factory", "unity catalog", "cdc", "scd type 2",
+            ],
+            "kids_animated_songs": [
+                "kids songs", "nursery rhymes", "children music", "animated song", "kids learning",
+                "rhymes for kids", "sing along", "preschool songs", "educational songs",
+            ],
+        }
+        base: list[str] = [
+            title.strip()[:45],
+            cat_id.replace("_", " "),
+            group.lower(),
+            "youtube shorts" if is_short else "full story",
+            "creator ai factory",
+            "animated story",
+            "3d animation",
+        ]
+        base.extend(cat_tag_packs.get(cat_id, [f"{cat_id.replace('_', ' ')} video", "storytelling"]))
+        if lang == "hi":
+            base.extend(["hindi story", "hindi storytelling", "indian story", "हिंदी कहानी"])
+        elif lang == "kn":
+            base.extend(["kannada story", "kannada video", "ಕನ್ನಡ"])
+
+        # Extract meaningful keywords from title
+        for tok in title.replace("–", " ").replace("-", " ").split():
+            clean = tok.strip(".,:;!?()[]{}\"'").lower()
+            if len(clean) >= 4 and clean not in base:
+                base.append(clean)
+
+        # Deduplicate case-insensitively and respect YouTube's official 500-char total tag limit
+        final_tags: list[str] = []
+        seen: set[str] = set()
+        total_len = 0
+        for t in base:
+            t_clean = " ".join(str(t).split()).strip()
+            k = t_clean.lower()
+            if not t_clean or k in seen:
+                continue
+            add_len = len(t_clean) + (1 if final_tags else 0)
+            if total_len + add_len > 480:
+                break
+            seen.add(k)
+            final_tags.append(t_clean)
+            total_len += add_len
+        return final_tags
 
     def execute(self, payload: dict[str, Any], ctx: AgentContext) -> AgentResult:
         proj = ctx.db.query(ContentProject).filter(ContentProject.id == ctx.project_id).first() if ctx.project_id else None
         title = (proj.title if proj else str(payload.get("title") or "CAIF Video"))[:95]
         cat = get_category(proj.category if proj else str(payload.get("category") or "entertainment"))
-        tags = list({cat["id"].replace("_", " "), cat["group"].lower(), "creator ai factory", "animation", "shorts" if (proj and proj.aspect_ratio == "9:16") else "video"})
-        desc = f"{title}\n\nProduced with Creator AI Factory ({cat['name']}).\n" + str(ctx.state.get("full_narration", ""))[:400]
-        meta = {"title": title, "description": desc, "tags": tags, "category": cat["name"]}
+        lang = (proj.language if proj else str(payload.get("language") or "hi")).lower()
+        is_short = bool(proj and proj.aspect_ratio == "9:16")
+        tags = self._build_youtube_tags(title, cat["id"], cat["group"], lang, is_short)
+        hashtags = " ".join(
+            f"#{''.join(ch for ch in t if ch.isalnum())}"
+            for t in tags[:6]
+            if t.isascii() and any(ch.isalnum() for ch in t)
+        )
+        # Build chapter timestamps if storyboard scenes exist
+        scenes = ctx.state.get("scenes") or []
+        chapters: list[str] = []
+        t_cur = 0
+        for sc in scenes:
+            mm, ss = divmod(int(t_cur), 60)
+            chapters.append(f"{mm:02d}:{ss:02d} {sc.get('title') or sc.get('heading') or 'Scene'}")
+            t_cur += float(sc.get("duration_sec") or 0)
+        chapter_block = ("\n\nChapters:\n" + "\n".join(chapters)) if len(chapters) >= 2 else ""
+        desc = (
+            f"{title}\n\n"
+            f"Produced with Creator AI Factory ({cat['name']}).\n"
+            + str(ctx.state.get("full_narration", ""))[:600]
+            + chapter_block
+            + (f"\n\n{hashtags}" if hashtags else "")
+        ).strip()
+        meta = {
+            "title": title,
+            "description": desc,
+            "tags": tags,
+            "tags_char_count": sum(len(t) for t in tags) + max(0, len(tags) - 1),
+            "hashtags": hashtags.split() if hashtags else [],
+            "chapters": chapters,
+            "category": cat["name"],
+            "privacy_default": "private",
+        }
         if proj:
             proj.seo_metadata = meta
             ctx.db.commit()
