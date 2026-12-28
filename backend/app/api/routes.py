@@ -1069,7 +1069,7 @@ def create_project(body: ProjectCreateIn, db: Session = Depends(get_db)):
             .all()
         )
         for ep in recent_projs:
-            if (ep.title or "").strip().lower() == norm_title and ep.animation_mode == resolved_mode:
+            if (ep.title or "").strip().lower() == norm_title:
                 ex_job = (
                     db.query(ProductionJob)
                     .filter(
@@ -1080,10 +1080,62 @@ def create_project(body: ProjectCreateIn, db: Session = Depends(get_db)):
                     .first()
                 )
                 if ex_job:
+                    from sqlalchemy.orm.attributes import flag_modified
+                    updated = False
+                    resolved_lang = body.language if body.language in LANGUAGES else "en"
+                    resolved_style = body.visual_style if body.visual_style != "default" else cat["default_style"]
+                    updates = {
+                        "topic": body.topic or body.title,
+                        "screenplay_text": body.screenplay_text or "",
+                        "language": resolved_lang,
+                        "format_profile": fmt["id"],
+                        "aspect_ratio": fmt["aspect_ratio"],
+                        "resolution": fmt["resolution"],
+                        "animation_mode": resolved_mode,
+                        "visual_style": resolved_style,
+                    }
+                    if body.duration_target_sec is not None:
+                        updates["duration_target_sec"] = body.duration_target_sec
+                    for field_k, new_val in updates.items():
+                        if new_val is not None and getattr(ep, field_k, None) != new_val:
+                            setattr(ep, field_k, new_val)
+                            updated = True
+                    cur_p = dict(ex_job.payload or {})
+                    payload_updates = {
+                        "title": ep.title,
+                        "topic": ep.topic,
+                        "screenplay_text": ep.screenplay_text,
+                        "language": ep.language,
+                        "format_profile": ep.format_profile,
+                        "aspect_ratio": ep.aspect_ratio,
+                        "resolution": ep.resolution,
+                        "duration_target_sec": ep.duration_target_sec,
+                        "animation_mode": ep.animation_mode,
+                        "visual_style": ep.visual_style,
+                    }
+                    if any(k in cur_p and cur_p.get(k) != v for k, v in payload_updates.items()):
+                        updated = True
+                    rev = int(cur_p.get("_edit_revision") or 1)
+                    if updated:
+                        rev += 1
+                        cur_p.update(payload_updates)
+                        cur_p["_edit_revision"] = rev
+                        ex_job.payload = cur_p
+                        flag_modified(ex_job, "payload")
+                        ex_job.current_stage = (
+                            f"Updated with latest edits (rev {rev})"
+                            if ex_job.status in ("pending", "waiting_for_provider", "waiting_for_quota")
+                            else f"Latest edits saved (rev {rev}) — check before final render"
+                        )
+                        db.commit()
+                        db.refresh(ep)
+                        db.refresh(ex_job)
                     return {
                         "project": _serialize_project(ep, db),
                         "job": _serialize_job(ex_job),
                         "reused_existing": True,
+                        "updated_with_latest_prompt": updated,
+                        "edit_revision": rev,
                     }
     # Resolve duration through Lead Orchestrator when AI Decide is active without an explicit override
     resolved_dur = body.duration_target_sec

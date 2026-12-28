@@ -51,6 +51,29 @@ def enqueue_job(
         existing = db.query(ProductionJob).filter(ProductionJob.idempotency_key == idempotency_key).first()
         if existing:
             return existing
+    def _merge_latest_payload(existing_job: ProductionJob, new_payload: dict[str, Any]) -> bool:
+        """Merge latest edited prompt/settings into an active job without creating a duplicate job ID."""
+        from sqlalchemy.orm.attributes import flag_modified
+        cur = dict(existing_job.payload or {})
+        incoming = dict(new_payload or {})
+        compare_keys = [k for k in incoming.keys() if not k.startswith("_")]
+        changed = any(cur.get(k) != incoming.get(k) for k in compare_keys)
+        if not changed:
+            return False
+        rev = int(cur.get("_edit_revision") or 1) + 1
+        cur.update(incoming)
+        cur["_edit_revision"] = rev
+        existing_job.payload = cur
+        flag_modified(existing_job, "payload")
+        if existing_job.status in ("pending", "waiting_for_provider", "waiting_for_quota"):
+            existing_job.current_stage = f"Updated with latest edits (rev {rev})"
+        else:
+            existing_job.current_stage = f"Latest edits saved (rev {rev}) — check before final render"
+        db.commit()
+        db.refresh(existing_job)
+        logger.info("Updated active job %s in place with latest payload (rev %d).", existing_job.id, rev)
+        return True
+
     # Prevent duplicate jobs when user double-clicks or submits the same project repeatedly
     if project_id:
         existing_active = (
@@ -66,6 +89,7 @@ def enqueue_job(
             .first()
         )
         if existing_active:
+            _merge_latest_payload(existing_active, payload)
             logger.info("Reusing active job %s for project %s (prevented duplicate enqueue).", existing_active.id, project_id)
             return existing_active
     title_key = str((payload or {}).get("title") or "").strip().lower()
@@ -83,6 +107,7 @@ def enqueue_job(
         for cand in active_same_type:
             ct = str((cand.payload or {}).get("title") or "").strip().lower()
             if ct == title_key:
+                _merge_latest_payload(cand, payload)
                 logger.info("Reusing active job %s matching title '%s' (prevented duplicate click).", cand.id, title_key)
                 return cand
     job = ProductionJob(
