@@ -97,6 +97,7 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
   const [compData, setCompData] = useState<any>(null);
   const [coverageData, setCoverageData] = useState<any>(null);
   const [capData, setCapData] = useState<any>(null);
+  const [guided, setGuided] = useState<any>(null);
   const [sqlQuery, setSqlQuery] = useState(
     "SELECT COALESCE(customer_id, 'NULL') AS key_id, COUNT(*) AS order_cnt, ROUND(SUM(amount), 2) AS total_amt\nFROM orders\nGROUP BY 1\nORDER BY order_cnt DESC"
   );
@@ -113,7 +114,9 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
   const loadSection = useCallback(async () => {
     try {
       if (section === 'home') {
-        setOverview(await api.academyOverview());
+        const [ov, gs] = await Promise.all([api.academyOverview(), api.academyGuidedSession(120).catch(() => null)]);
+        setOverview(ov);
+        if (gs) setGuided(gs);
       } else if (section === 'de' || section === 'genai' || section === 'agentic' || section === 'progress') {
         const track = section === 'de' ? 'data_engineering' : section === 'genai' ? 'genai' : section === 'agentic' ? 'agentic_ai' : undefined;
         const r = await api.academyModules(track, search || undefined);
@@ -280,6 +283,45 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
               </div>
             </div>
           </div>
+
+          {guided?.ok && (
+            <div className="card mt">
+              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <h3 style={{ margin: 0 }}>2-Hour Guided Learning Session ({guided.session_minutes} min)</h3>
+                <div className="row" style={{ gap: 6 }}>
+                  <span className="badge ok">Passed: {guided.lessons_passed}/{guided.lessons_total}</span>
+                  <span className="badge info">Logged: {guided.total_time_logged_minutes} min</span>
+                  <span className="badge warn">{guided.selected_lesson?.execution_mode_label}</span>
+                </div>
+              </div>
+              <p className="muted mt" style={{ fontSize: 12.5 }}>
+                Recommended Focus: <strong>M{guided.selected_lesson?.module_number}.{guided.selected_lesson?.lesson_number} {guided.selected_lesson?.title}</strong>
+              </p>
+              <div className="table-wrap mt">
+                <table>
+                  <thead><tr><th>Window</th><th>Phase</th><th>Tab</th><th>Goal</th></tr></thead>
+                  <tbody>
+                    {(guided.blocks || []).map((blk: any) => (
+                      <tr key={blk.window}>
+                        <td><code>{blk.window}</code></td>
+                        <td><strong>{blk.phase}</strong></td>
+                        <td><span className="badge">{blk.tab}</span></td>
+                        <td className="muted" style={{ fontSize: 11.5 }}>{blk.goal}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="mt">
+                <button className="btn sm primary" onClick={() => {
+                  const mn = guided.selected_lesson?.module_number || 1;
+                  setSection(mn <= 13 ? 'de' : (mn <= 17 ? 'genai' : 'agentic'));
+                }}>
+                  Start Guided Session
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -392,6 +434,12 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
               {selectedInc ? (
                 <div className="card" style={{ background: 'var(--surface-2)', fontSize: 12.5 }}>
                   <h4 style={{ marginTop: 0 }}>{selectedInc.title}</h4>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                    {selectedInc.details?.lifecycle_state && <span className="badge info">State: {selectedInc.details.lifecycle_state}</span>}
+                    {selectedInc.details?.evidence_level && <span className="badge ok">{selectedInc.details.evidence_level}</span>}
+                    {selectedInc.details?.regression_test_path && <span className="badge ok">Test: {selectedInc.details.regression_test_path}</span>}
+                    {selectedInc.details?.version_history && <span className="badge">v{selectedInc.details.version_history.length}</span>}
+                  </div>
                   <p><strong>What happened:</strong> {selectedInc.details?.what_happened}</p>
                   <p><strong>Why it happens:</strong> {selectedInc.details?.why}</p>
                   <p><strong>Symptoms:</strong> {selectedInc.details?.symptoms}</p>
@@ -436,7 +484,13 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
                       <td className="muted" style={{ fontSize: 11.5 }}>{e.agent_or_component}<div>{e.technology}</div></td>
                       <td><span className={`badge ${e.outcome === 'failure' ? 'danger' : 'ok'}`}>{e.outcome}</span> <span className="badge">{e.confidence}</span></td>
                       <td className="muted" style={{ fontSize: 11.5 }}>{e.evidence}</td>
-                      <td>{e.occurrences}</td>
+                      <td>
+                        <div>{e.occurrences}</div>
+                        <button className="btn sm" style={{ marginTop: 4 }} onClick={async () => {
+                          const res = await api.academyDraftIncident(e.id);
+                          setMsg(res.created ? `Created draft incident '${res.incident_key}' (state: detected).` : `Draft incident already exists (${res.incident_key}).`);
+                        }}>Draft Incident</button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

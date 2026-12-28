@@ -511,6 +511,7 @@ export function AnimationView({ categories, formats }: { categories: CategoryInf
         environment: env3d,
         aspect_ratio: aspect3d,
         duration_sec: 5,
+        is_preview: true,
         action: action3d,
       });
       setResult3d(res);

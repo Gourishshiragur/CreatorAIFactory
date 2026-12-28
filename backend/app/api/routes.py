@@ -246,6 +246,7 @@ class Render3DIn(BaseModel):
     aspect_ratio: str = "16:9"  # 9:16 or 16:9
     duration_mode: str = "ai_decide"  # "ai_decide" (default) or "custom_exact"
     duration_sec: int | None = Field(default=None, ge=5, le=1800)
+    is_preview: bool = False  # Must be explicitly True for short 5s preview smoke tests!
     min_duration_sec: int | None = Field(default=None, ge=5, le=1800)
     preferred_duration_sec: int | None = Field(default=None, ge=5, le=1800)
     max_duration_sec: int | None = Field(default=None, ge=5, le=1800)
@@ -1470,7 +1471,19 @@ def render_3d_poc(body: Render3DIn, db: Session = Depends(get_db)):
     music_wav = (cfg.media_dir / "audio" / f"poc_3d_music_{ts}.wav").resolve()
     out_mp4 = (cfg.media_dir / "video" / f"poc_3d_{ts}.mp4").resolve()
     mood = "horror" if body.environment == "night_horror" else ("kids" if body.environment == "kids_park" else "tech")
-    quick_dur = int(body.duration_sec or 5)
+    if body.duration_sec is None and not body.is_preview:
+        # Never silently fall back to 5 seconds for a non-preview production request!
+        dp = DurationPlanner().plan(
+            prompt=body.prompt, category=body.category, platform=body.platform,
+            aspect_ratio=body.aspect_ratio, duration_mode=body.duration_mode,
+            min_duration_sec=body.min_duration_sec, preferred_duration_sec=body.preferred_duration_sec,
+            max_duration_sec=body.max_duration_sec, render_engine="blender_bpy",
+        )
+        if dp.get("conflict"):
+            raise HTTPException(status_code=400, detail=dp.get("error", "Invalid duration constraints."))
+        quick_dur = int(dp["recommended_duration_sec"])
+    else:
+        quick_dur = int(body.duration_sec or 5)
     AudioEngine().generate_procedural_music(music_wav, duration_sec=float(quick_dur), mood=mood)
     res = Blender3DAnimator().render(
         script_path=script_path,
@@ -1491,8 +1504,8 @@ def render_3d_poc(body: Render3DIn, db: Session = Depends(get_db)):
     asset = MediaAsset(
         workspace_id=ws.id,
         asset_type="video" if res.get("ok") else "blender_script",
-        asset_role="preview" if res.get("ok") else "failed",
-        version_id="preview",
+        asset_role="preview" if (res.get("ok") and (body.is_preview or quick_dur < 30)) else ("final" if res.get("ok") else "failed"),
+        version_id="preview" if (body.is_preview or quick_dur < 30) else "final",
         title=f"3D Render ({res.get('backend', '3d')}) — {body.character_name}" if res.get("ok") else f"Blender 3D Scene Script ({ts})",
         file_path=str(out_mp4 if res.get("ok") else script_path),
         mime_type="video/mp4" if res.get("ok") else "text/x-python",
@@ -2108,6 +2121,47 @@ def academy_run_sql_lab(body: dict[str, Any]):
 def academy_coverage_matrix(db: Session = Depends(get_db)):
     from app.services.academy_service import AcademyService
     return AcademyService().get_coverage_matrix(db)
+
+
+@router.post("/academy/incidents/from-experience/{exp_id}")
+def academy_draft_incident(exp_id: str, db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    res = AcademyService().create_draft_incident_from_experience(db, exp_id)
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Experience not found"))
+    return res
+
+
+@router.post("/academy/incidents/{incident_id}/transition")
+def academy_transition_incident(incident_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    res = AcademyService().transition_incident_lifecycle(
+        db=db,
+        incident_id=incident_id,
+        next_state=str(body.get("next_state") or ""),
+        actor=str(body.get("actor") or "owner"),
+        note=str(body.get("note") or ""),
+        regression_test_path=str(body.get("regression_test_path") or ""),
+        approved=bool(body.get("approved", False)),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Invalid lifecycle transition"))
+    return res
+
+
+@router.get("/academy/guided-session")
+def academy_guided_session(minutes: int = Query(120, ge=30, le=240), db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    return AcademyService().get_guided_session(db, minutes=minutes)
+
+
+@router.post("/academy/lessons/{slug_or_id}/log-time")
+def academy_log_lesson_time(slug_or_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_service import AcademyService
+    res = AcademyService().log_lesson_time(db, slug_or_id, int(body.get("minutes") or 0))
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Lesson not found"))
+    return res
 
 
 @router.get("/academy/capabilities")

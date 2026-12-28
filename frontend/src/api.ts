@@ -134,6 +134,13 @@ export const api = {
     req<any>('/animation/plan-claymation', { method: 'POST', body: JSON.stringify(body) }),
   academyCoverageMatrix: () => req<any>('/academy/coverage-matrix'),
   academyCapabilities: (probeLive = true) => req<any>(`/academy/capabilities?probe_live=${probeLive}`),
+  academyGuidedSession: (minutes = 120) => req<any>(`/academy/guided-session?minutes=${minutes}`),
+  academyLogLessonTime: (slugOrId: string, minutes: number) =>
+    req<any>(`/academy/lessons/${encodeURIComponent(slugOrId)}/log-time`, { method: 'POST', body: JSON.stringify({ minutes }) }),
+  academyDraftIncident: (expId: string) =>
+    req<any>(`/academy/incidents/from-experience/${encodeURIComponent(expId)}`, { method: 'POST' }),
+  academyTransitionIncident: (incidentId: string, body: { next_state: string; actor?: string; note?: string; regression_test_path?: string; approved?: boolean }) =>
+    req<any>(`/academy/incidents/${encodeURIComponent(incidentId)}/transition`, { method: 'POST', body: JSON.stringify(body) }),
   renderClaymation: (body: { duration_sec?: number; quality_preset?: string; mood?: string }) =>
     req<any>('/animation/render-claymation', { method: 'POST', body: JSON.stringify(body) }),
 

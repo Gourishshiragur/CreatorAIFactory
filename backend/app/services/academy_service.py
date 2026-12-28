@@ -1549,3 +1549,198 @@ class AcademyService:
             "answer": "\n\n".join(parts),
             "grounded_sections": ["A_Foundation", "B_Internal", "C_HandsOn", "D_Enterprise", "E_Troubleshooting", "F_Architect"],
         }
+
+    # ------------------------------------------------------------------
+    # PART 3, 4 & 6: INCIDENT LIFECYCLE, EVIDENCE LEVELS & VERSION HISTORY
+    # ------------------------------------------------------------------
+
+    INCIDENT_LIFECYCLE = (
+        "detected",
+        "investigating",
+        "root_cause_identified",
+        "fix_proposed",
+        "fix_implemented",
+        "tests_passed",
+        "verified_resolved",
+    )
+
+    def create_draft_incident_from_experience(self, db: Session, experience_id: str) -> dict[str, Any]:
+        """Turn an actual CAIF execution experience into a draft incident case study (state='detected')."""
+        from datetime import datetime, timezone
+
+        exp = db.query(EngineeringExperience).filter(EngineeringExperience.id == experience_id).first()
+        if not exp:
+            return {"ok": False, "error": "EngineeringExperience record not found."}
+        inc_key = f"draft_exp_{exp.fingerprint[:24]}"
+        existing = db.query(AcademyIncident).filter(AcademyIncident.incident_key == inc_key).first()
+        if existing:
+            return {"ok": True, "created": False, "incident_id": existing.id, "incident_key": existing.incident_key}
+
+        # Map CAIF component cleanly to relevant curriculum modules
+        txt_l = f"{exp.agent_or_component} {exp.title} {exp.symptoms}".lower()
+        linked_mods = [22, 23]
+        if any(k in txt_l for k in ("duration", "video", "blender", "render", "audio")):
+            linked_mods = [17, 19, 22]
+        elif any(k in txt_l for k in ("sql", "duckdb", "sqlite")):
+            linked_mods = [2, 1]
+        elif any(k in txt_l for k in ("provider", "429", "quota", "403", "api")):
+            linked_mods = [3, 23]
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        row = AcademyIncident(
+            incident_key=inc_key,
+            domain="ops",
+            title=f"[DRAFT] {exp.title}",
+            severity="high" if exp.outcome == "failure" else "medium",
+            source_type="actual_caif_execution",
+            confidence=exp.confidence or "confirmed",
+            details={
+                "lifecycle_state": "detected",
+                "evidence_level": "actual_caif_incident",
+                "linked_modules": linked_mods,
+                "regression_test_path": "",
+                "what_happened": exp.symptoms,
+                "why": "Draft created automatically from CAIF execution evidence — pending investigation.",
+                "root_cause": exp.root_cause or "Under investigation (do not assume fixed).",
+                "evidence": exp.evidence,
+                "level1_immediate": "Pause affected job / inspect logs safely without deleting source data.",
+                "level2_engineering": exp.resolution or "Investigate code refs and add regression test.",
+                "level3_architect": exp.lessons or "Add invariant gate, circuit breaker, or alert.",
+                "version_history": [
+                    {"version": 1, "state": "detected", "actor": "caif_production_intel_agent", "note": f"Auto-drafted from experience {exp.id[:8]}", "at": now_iso}
+                ],
+            },
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return {"ok": True, "created": True, "incident_id": row.id, "incident_key": row.incident_key, "lifecycle_state": "detected"}
+
+    def transition_incident_lifecycle(
+        self,
+        db: Session,
+        incident_id: str,
+        next_state: str,
+        actor: str = "owner",
+        note: str = "",
+        regression_test_path: str = "",
+        approved: bool = False,
+    ) -> dict[str, Any]:
+        """Enforce auditable 7-state incident lifecycle. NEVER marks verified_resolved without test + approval!"""
+        from datetime import datetime, timezone
+
+        ns = (next_state or "").strip().lower()
+        if ns not in self.INCIDENT_LIFECYCLE:
+            return {"ok": False, "error": f"Invalid state '{ns}'. Must be one of {list(self.INCIDENT_LIFECYCLE)}."}
+        row = db.query(AcademyIncident).filter((AcademyIncident.id == incident_id) | (AcademyIncident.incident_key == incident_id)).first()
+        if not row:
+            return {"ok": False, "error": "Incident not found."}
+
+        det = dict(row.details or {})
+        cur_state = str(det.get("lifecycle_state") or "detected")
+        reg_path = (regression_test_path or det.get("regression_test_path") or "").strip()
+
+        if ns == "verified_resolved":
+            if cur_state != "tests_passed":
+                return {"ok": False, "error": f"Cannot mark 'verified_resolved' directly from '{cur_state}'. Must pass through 'tests_passed' first."}
+            if not reg_path:
+                return {"ok": False, "error": "Cannot mark 'verified_resolved' without linking a real regression test path."}
+            if not (self.cfg.repo_root / reg_path).is_file():
+                return {"ok": False, "error": f"Linked regression test file does not exist: {reg_path}"}
+            if not approved:
+                return {"ok": False, "error": "Explicit approval (`approved=true`) is required to mark an incident verified_resolved."}
+
+        if ns == "tests_passed" and not reg_path:
+            return {"ok": False, "error": "Provide a real `regression_test_path` before marking 'tests_passed'."}
+
+        hist = list(det.get("version_history") or [])
+        now_iso = datetime.now(timezone.utc).isoformat()
+        hist.append({"version": len(hist) + 1, "from_state": cur_state, "state": ns, "actor": actor, "note": note[:500], "at": now_iso})
+        det["lifecycle_state"] = ns
+        if reg_path:
+            det["regression_test_path"] = reg_path
+        det["version_history"] = hist
+        row.details = det
+        # Force SQLAlchemy JSON mutation tracking
+        from sqlalchemy.orm.attributes import flag_modified
+        flag_modified(row, "details")
+        db.commit()
+        return {"ok": True, "incident_id": row.id, "lifecycle_state": ns, "version": len(hist), "regression_test_path": reg_path}
+
+    # ------------------------------------------------------------------
+    # PART 5: STUDY TIME TRACKING & 2-HOUR GUIDED LEARNING SESSION
+    # ------------------------------------------------------------------
+
+    def log_lesson_time(self, db: Session, slug_or_id: str, minutes: int) -> dict[str, Any]:
+        """Persist actual study minutes spent inside `AcademyLessonProgress.last_answers['_time_spent_min']` (safe zero-migration)."""
+        from sqlalchemy.orm.attributes import flag_modified
+
+        row = self._find_lesson(db, slug_or_id)
+        if not row:
+            return {"ok": False, "error": "Lesson not found."}
+        add_min = max(1, min(240, int(minutes or 1)))
+        pr = db.query(AcademyLessonProgress).filter(AcademyLessonProgress.lesson_slug == row.slug).first()
+        if not pr:
+            pr = AcademyLessonProgress(lesson_slug=row.slug, module_number=row.module_number, status="in_progress", last_answers={})
+            db.add(pr)
+        meta = dict(pr.last_answers or {})
+        meta["_time_spent_min"] = int(meta.get("_time_spent_min") or 0) + add_min
+        pr.last_answers = meta
+        flag_modified(pr, "last_answers")
+        db.commit()
+        return {"ok": True, "slug": row.slug, "time_spent_minutes": meta["_time_spent_min"]}
+
+    def get_guided_session(self, db: Session, minutes: int = 120) -> dict[str, Any]:
+        """Build a concrete 2-hour guided study session selecting next uncompleted/revision-required lesson."""
+        self.seed_academy_if_empty(db)
+        from app.services.engine_capability_registry import classify_lab_execution
+
+        all_lessons = (
+            db.query(AcademyLesson)
+            .order_by(AcademyLesson.module_number.asc(), AcademyLesson.lesson_number.asc())
+            .all()
+        )
+        pmap = {p.lesson_slug: p for p in db.query(AcademyLessonProgress).all()}
+        # Prioritize revision_required -> in_progress -> not_started
+        target = (
+            next((l for l in all_lessons if pmap.get(l.slug) and pmap[l.slug].status == "revision_required"), None)
+            or next((l for l in all_lessons if pmap.get(l.slug) and pmap[l.slug].status == "in_progress"), None)
+            or next((l for l in all_lessons if not pmap.get(l.slug) or pmap[l.slug].status == "not_started"), None)
+            or (all_lessons[0] if all_lessons else None)
+        )
+        if not target:
+            return {"ok": False, "error": "No lessons seeded yet."}
+        idx = next(i for i, l in enumerate(all_lessons) if l.slug == target.slug)
+        next_rec = all_lessons[idx + 1] if idx + 1 < len(all_lessons) else None
+        c_sec = target.lesson_c_handson or {}
+        ebadge = classify_lab_execution(c_sec.get("lab_runner", "manual"), c_sec.get("sim_type", ""), target.module_number)
+        total_study = sum(int((p.last_answers or {}).get("_time_spent_min") or 0) for p in pmap.values())
+        scale = float(minutes) / 120.0
+        blocks = [
+            {"window": f"0–{round(20*scale)}m", "phase": "Teach — Foundation & Internals", "tab": "A & B", "goal": f"Read beginner analogy, technical definition, architecture diagram, and internal execution for '{target.title}'."},
+            {"window": f"{round(20*scale)}–{round(55*scale)}m", "phase": f"Practise — Hands-On Lab ({ebadge['execution_mode_label']})", "tab": "C", "goal": c_sec.get("objective", "Complete hands-on lab exercise and verify expected output.")},
+            {"window": f"{round(55*scale)}–{round(75*scale)}m", "phase": "Troubleshoot — Production Failures", "tab": "E", "goal": "Walk through common production failures, root causes, and permanent prevention."},
+            {"window": f"{round(75*scale)}–{round(95*scale)}m", "phase": "Architect Thinking — Trade-offs & CAIF Source", "tab": "F & CAIF Source", "goal": "Compare alternatives, check cost/security trade-offs, and read verified CAIF source lines."},
+            {"window": f"{round(95*scale)}–{round(115*scale)}m", "phase": "Assess — Quiz & Senior Interview Prep", "tab": "G", "goal": "Pass server-validated knowledge check (>= 70%) and practice detailed interview answers."},
+            {"window": f"{round(115*scale)}–{minutes}m", "phase": "Revise & Next Topic", "tab": "AI Tutor", "goal": f"Ask AI Tutor about weakest concept, log study time, and queue '{next_rec.title if next_rec else 'Design Challenges'}'."},
+        ]
+        return {
+            "ok": True,
+            "session_minutes": minutes,
+            "selected_lesson": {
+                "slug": target.slug,
+                "module_number": target.module_number,
+                "lesson_number": target.lesson_number,
+                "title": target.title,
+                "status": pmap[target.slug].status if target.slug in pmap else "not_started",
+                "execution_mode_label": ebadge["execution_mode_label"],
+            },
+            "next_recommended": (
+                {"slug": next_rec.slug, "module_number": next_rec.module_number, "title": next_rec.title}
+                if next_rec else None
+            ),
+            "total_time_logged_minutes": total_study,
+            "lessons_passed": sum(1 for p in pmap.values() if p.status == "assessment_passed"),
+            "lessons_total": len(all_lessons),
+            "blocks": blocks,
+        }
