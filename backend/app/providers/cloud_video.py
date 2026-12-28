@@ -133,9 +133,10 @@ class CloudVideoAdapter:
         import shutil
         import time
 
+        from app.providers.secrets_and_policy import get_secret
         cfg = get_settings()
         target_space = (space_id or os.getenv("HF_VIDEO_SPACE_URL", "") or cfg.hf_video_space_id or "Lightricks/ltx-video-distilled").strip()
-        hf_token = (os.getenv("HF_TOKEN", "") or cfg.hf_token).strip() or None
+        hf_token = (get_secret("HF_TOKEN") or cfg.hf_token or "").strip() or None
         dur = max(1.0, min(8.0, float(duration_sec)))
         # Ensure multiples of 32 for LTX-Video latent grid
         w = max(256, min(1024, (int(width) // 32) * 32))
@@ -226,8 +227,9 @@ class CloudVideoAdapter:
 
         if not Path(input_image_path).is_file():
             return {"ok": False, "status": "failed", "provider": "hf_wan21_fast_i2v", "error": "Input anchor image missing."}
+        from app.providers.secrets_and_policy import get_secret
         cfg = get_settings()
-        hf_token = (os.getenv("HF_TOKEN", "") or cfg.hf_token).strip() or None
+        hf_token = (get_secret("HF_TOKEN") or cfg.hf_token or "").strip() or None
         dur = max(1.0, min(5.0, float(duration_sec)))
         w = max(256, min(896, (int(width) // 32) * 32))
         h = max(256, min(896, (int(height) // 32) * 32))
@@ -419,6 +421,122 @@ class CloudVideoAdapter:
             pack["saved_to"] = str(output_json)
         return pack
 
+    def extract_last_frame(self, video_mp4: Path, out_png: Path) -> bool:
+        """Extract the final visible frame from a generated clip for character-consistent I2V chaining."""
+        ffmpeg = get_settings().resolve_ffmpeg()
+        if not ffmpeg or not Path(video_mp4).is_file():
+            return False
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.run(
+            [ffmpeg, "-y", "-loglevel", "error", "-sseof", "-0.08", "-i", str(video_mp4), "-frames:v", "1", str(out_png)],
+            capture_output=True, text=True, timeout=30,
+        )
+        return proc.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 1000
+
+    def generate_chained_story_clips(
+        self,
+        scenes: list[dict[str, Any]],
+        work_dir: Path,
+        output_mp4: Path,
+        duration_per_clip: float = 3.0,
+        width: int = 768,
+        height: int = 480,
+        space_id: str = "",
+    ) -> dict[str, Any]:
+        """Quota-aware, resumable last-frame I2V scene chaining + FFmpeg merge (strictly ₹0).
+
+        - Scene 1 uses text-to-video with the ARRI Alexa 35mm anamorphic prompt.
+        - Scene N+1 conditions on Scene N's extracted final PNG frame (/image_to_video) to keep the
+          exact same human character face, clothing, lighting, and location across shots.
+        - Checkpoints every completed clip to `work_dir/manifest.json` so hitting ZeroGPU quota
+          stops cleanly without paid APIs or cartoon fallbacks, resuming next window automatically.
+        """
+        from app.services.production_script import build_cinematic_scene_prompt
+
+        work_dir.mkdir(parents=True, exist_ok=True)
+        manifest_path = work_dir / "manifest.json"
+        completed_clips: list[str] = []
+        last_frame: Path | None = None
+        stopped_reason = ""
+        stopped_at_scene: int | None = None
+
+        for idx, sc in enumerate(scenes, 1):
+            clip_path = work_dir / f"scene_{idx:02d}.mp4"
+            frame_path = work_dir / f"scene_{idx:02d}_last.png"
+            if clip_path.is_file() and clip_path.stat().st_size > 5000:
+                completed_clips.append(str(clip_path))
+                if not frame_path.is_file():
+                    self.extract_last_frame(clip_path, frame_path)
+                if frame_path.is_file():
+                    last_frame = frame_path
+                continue
+
+            built = build_cinematic_scene_prompt(
+                subject_action=str(sc.get("subject_action") or sc.get("prompt") or ""),
+                camera_preset=str(sc.get("camera_preset") or "slow_dolly_in"),
+                camera_override=str(sc.get("camera_override") or ""),
+                lighting_env=str(sc.get("lighting_env") or "warm tungsten streetlight cutting through cool blue night fog, wet pavement reflections, volumetric light beams"),
+                ambient_audio=str(sc.get("ambient_audio") or "soft cold wind, subtle ambient footsteps, no background music"),
+            )
+            res = self.generate_via_hf_zerogpu(
+                prompt=built["positive_prompt"],
+                output_mp4=clip_path,
+                duration_sec=float(sc.get("duration_sec") or duration_per_clip),
+                width=width,
+                height=height,
+                negative_prompt=built["negative_prompt"],
+                reference_image_path=last_frame if idx > 1 else None,
+                space_id=space_id,
+            )
+            if not res.get("ok") or not clip_path.is_file():
+                stopped_reason = str(res.get("error") or res.get("status") or "Free cloud quota exhausted")
+                stopped_at_scene = idx
+                break
+            completed_clips.append(str(clip_path))
+            if self.extract_last_frame(clip_path, frame_path):
+                last_frame = frame_path
+
+        manifest = {
+            "total_scenes": len(scenes),
+            "completed_count": len(completed_clips),
+            "completed_clips": completed_clips,
+            "last_frame_path": str(last_frame) if last_frame else "",
+            "stopped_at_scene": stopped_at_scene,
+            "stopped_reason": stopped_reason,
+            "status": "COMPLETE" if len(completed_clips) == len(scenes) else "PARTIAL_QUOTA_WAIT",
+        }
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+        # Merge all completed clips so far into a continuous playable MP4 (zero cartoon substitution!)
+        merged_ok = False
+        if completed_clips:
+            ffmpeg = get_settings().resolve_ffmpeg()
+            if ffmpeg:
+                concat_txt = work_dir / "concat_list.txt"
+                concat_txt.write_text(
+                    "\n".join(f"file '{Path(c).resolve().as_posix()}'" for c in completed_clips),
+                    encoding="utf-8",
+                )
+                output_mp4.parent.mkdir(parents=True, exist_ok=True)
+                proc = subprocess.run(
+                    [
+                        ffmpeg, "-y", "-loglevel", "warning",
+                        "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "24",
+                        "-an", "-movflags", "+faststart", str(output_mp4),
+                    ],
+                    capture_output=True, text=True, timeout=180,
+                )
+                merged_ok = proc.returncode == 0 and output_mp4.is_file()
+
+        return {
+            **manifest,
+            "merged_ok": merged_ok,
+            "output_mp4": str(output_mp4) if merged_ok else "",
+            "manifest_path": str(manifest_path),
+            "zero_budget_enforced": True,
+        }
+
     def assemble_cinematic_film(
         self,
         clips: list[Path],
@@ -548,7 +666,8 @@ class CloudVideoAdapter:
         Never silently substitutes primitive Blender shapes when AI claymation generation is requested.
         """
         cfg = get_settings()
-        hf_token_set = bool((os.getenv("HF_TOKEN", "") or cfg.hf_token).strip())
+        from app.providers.secrets_and_policy import get_secret
+        hf_token_set = bool((get_secret("HF_TOKEN") or cfg.hf_token or "").strip())
         colab_url = (os.getenv("COLAB_VIDEO_API_URL", "") or cfg.colab_video_api_url).strip()
         ai_cloud_ready = hf_token_set or bool(colab_url)
 
