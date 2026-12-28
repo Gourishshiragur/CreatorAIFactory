@@ -158,5 +158,20 @@ def test_audit_and_safe_cleanup_isolated_db(tmp_path: Path):
             res_d = svc.permanent_delete_archived(db, a_unval.id, wid)
             assert res_d["ok"] is True
             assert res_d["deleted_file"] is True
+
+            # Cancelled projects must be cleanly archived on Clean Invalid Videos (preserving scripts)
+            proj_cancel = ContentProject(
+                user_id=uid, workspace_id=wid, title="Cancelled Duplicate",
+                topic="Should archive", category="horror", language="hi",
+                format_profile="youtube_long", aspect_ratio="16:9", resolution="1280x720",
+                duration_target_sec=300, animation_mode="blender_bpy", status="cancelled",
+            )
+            db.add(proj_cancel)
+            db.commit()
+            assert svc.audit(db)["counts"]["cancelled_projects"] == 1
+            svc.clean_invalid(db, wid)
+            db.refresh(proj_cancel)
+            assert proj_cancel.status == "archived"
+            assert svc.audit(db)["counts"]["cancelled_projects"] == 0
     finally:
         db.close()

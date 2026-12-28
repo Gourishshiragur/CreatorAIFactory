@@ -303,7 +303,7 @@ def health(db: Session = Depends(get_db)):
 @router.get("/overview")
 def overview(db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
-    projects = db.query(ContentProject).order_by(ContentProject.created_at.desc()).limit(6).all()
+    projects = db.query(ContentProject).filter(ContentProject.status != "archived").order_by(ContentProject.created_at.desc()).limit(6).all()
     jobs_by_status: dict[str, int] = {}
     for j in db.query(ProductionJob).all():
         jobs_by_status[j.status] = jobs_by_status.get(j.status, 0) + 1
@@ -330,7 +330,7 @@ def overview(db: Session = Depends(get_db)):
         },
         "zero_budget_mode": cfg.caif_zero_budget_mode,
         "kpis": {
-            "projects_total": db.query(ContentProject).count(),
+            "projects_total": db.query(ContentProject).filter(ContentProject.status != "archived").count(),
             "jobs_pending": jobs_by_status.get("pending", 0),
             "jobs_running": jobs_by_status.get("running", 0),
             "jobs_waiting": jobs_by_status.get("waiting_for_provider", 0) + jobs_by_status.get("waiting_for_quota", 0),
@@ -1040,7 +1040,7 @@ def promote_idea(idea_id: str, db: Session = Depends(get_db)):
 @router.get("/projects")
 def list_projects(db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
-    rows = db.query(ContentProject).filter(ContentProject.workspace_id == ws.id).order_by(ContentProject.created_at.desc()).all()
+    rows = db.query(ContentProject).filter(ContentProject.workspace_id == ws.id, ContentProject.status != "archived").order_by(ContentProject.created_at.desc()).all()
     return {"projects": [_serialize_project(p, db) for p in rows]}
 
 

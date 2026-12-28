@@ -71,8 +71,12 @@ class LibraryCleanupService:
         )
         req_min = 120.0 if requires_long else 15.0
 
-        # 2. Failed / superseded / preview role checks
-        if asset.asset_role == "failed":
+        # 2. Failed / cancelled / superseded / preview role checks
+        if proj and proj.status == "cancelled":
+            reasons.append("cancelled_project")
+        if asset.asset_role == "cancelled":
+            reasons.append("cancelled_video")
+        elif asset.asset_role == "failed":
             reasons.append("render_or_assembly_failed")
         elif asset.asset_role == "superseded":
             reasons.append("superseded_render")
@@ -214,11 +218,16 @@ class LibraryCleanupService:
         # Count projects whose final video passed validation (never count unvalidated as completed!)
         valid_proj_ids = {v["project_id"] for v in valid_items if v.get("project_id")}
 
+        cancelled_projects = sum(
+            1 for p in projects
+            if p.status == "cancelled" and p.id not in running_proj_ids
+        )
         counts = {
-            "total_projects": len(projects),
+            "total_projects": len([p for p in projects if p.status != "archived"]),
             "validated_videos": len(valid_items),
             "validated_projects": len(valid_proj_ids),
             "invalid_videos": len(invalid_items),
+            "cancelled_projects": cancelled_projects,
             "in_progress_projects": in_progress_projects,
             "queued_projects": queued_projects,
             "archived_videos": len(archived_videos),
@@ -300,13 +309,20 @@ class LibraryCleanupService:
                 "file_moved": file_moved,
             })
 
+        # Also archive cancelled projects so they disappear from normal Project/Home listings
+        # (source scripts, briefs, refs, and QA reports remain safely preserved in SQLite).
+        cancelled_projects_archived = 0
+        for p in db.query(ContentProject).filter(ContentProject.status == "cancelled").all():
+            p.status = "archived"
+            cancelled_projects_archived += 1
+
         db.add(AuditLog(
             workspace_id=workspace_id,
             actor="owner",
             action="clean_invalid_videos",
             entity_type="media_library",
             entity_id=ts,
-            details={"archived_count": len(archived), "error_count": len(errors)},
+            details={"archived_count": len(archived), "cancelled_projects_archived": cancelled_projects_archived, "error_count": len(errors)},
         ))
         db.commit()
 
