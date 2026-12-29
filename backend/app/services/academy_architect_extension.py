@@ -156,6 +156,10 @@ INDUSTRY_DOCS_CATALOG: list[dict[str, str]] = [
     {"topic": "AWS Analytics Reference Architectures", "vendor": "AWS Docs", "version": "Current", "verified_date": "2026-Q4", "url": "https://docs.aws.amazon.com/prescriptive-guidance/", "status": "official_docs"},
     {"topic": "Google Cloud Data Architecture Center", "vendor": "Google Cloud", "version": "Current", "verified_date": "2026-Q4", "url": "https://cloud.google.com/architecture/data-analytics", "status": "official_docs"},
     {"topic": "DuckDB Embedded SQL Engine", "vendor": "DuckDB Foundation", "version": "Local Installed", "verified_date": "2026-Q4", "url": "https://duckdb.org/docs/", "status": "local_verified"},
+    {"topic": "Apache Kafka Documentation", "vendor": "Apache Software Foundation", "version": "3.x", "verified_date": "2026-Q4", "url": "https://kafka.apache.org/documentation/", "status": "official_docs"},
+    {"topic": "Python 3.12 Documentation", "vendor": "Python Software Foundation", "version": "3.12", "verified_date": "2026-Q4", "url": "https://docs.python.org/3.12/", "status": "local_verified"},
+    {"topic": "PostgreSQL Documentation", "vendor": "PostgreSQL Global Development Group", "version": "16/17", "verified_date": "2026-Q4", "url": "https://www.postgresql.org/docs/current/", "status": "official_docs"},
+    {"topic": "LangGraph Official Documentation", "vendor": "LangChain Inc.", "version": "Installed", "verified_date": "2026-Q4", "url": "https://langchain-ai.github.io/langgraph/", "status": "local_verified"},
 ]
 
 # ---------------------------------------------------------------------------
@@ -435,12 +439,16 @@ ARCHITECT_CASE_STUDIES: list[dict[str, Any]] = [
 
 MENTOR_ROLES: list[dict[str, str]] = [
     {"id": "data_engineering_tutor", "label": "Data Engineering Tutor", "focus": "Clear fundamentals, analogies, step-by-step mental models from beginner to senior."},
-    {"id": "sql_python_pyspark_mentor", "label": "SQL / Python / PySpark Mentor", "focus": "Query plans, window functions, skew/shuffle math, clean idiomatic code hints."},
+    {"id": "sql_mentor", "label": "SQL Mentor", "focus": "Joins, CTEs, window functions, SCD2 point-in-time queries, EXPLAIN plans & query tuning."},
+    {"id": "python_mentor", "label": "Python Mentor", "focus": "Clean Python 3.12 engineering, data structures, generators, typing, validation & error handling."},
+    {"id": "pyspark_specialist", "label": "PySpark & Spark Specialist", "focus": "DataFrames, Spark SQL, narrow vs wide transforms, shuffle, skew, AQE & memory tuning."},
     {"id": "databricks_specialist", "label": "Databricks Specialist", "focus": "Delta Lake internals, Photon, AQE, Liquid Clustering, Unity Catalog, DABs."},
     {"id": "azure_data_architect", "label": "Azure Data Architect", "focus": "ADF, ADLS Gen2, Event Hubs, Private Endpoints, Managed Identities, Entra ID, FinOps."},
-    {"id": "solution_architect", "label": "Solution Architect", "focus": "Socratic HLD/LLD critique: missing components, bottlenecks, security/cost/DR risks, alternatives."},
-    {"id": "production_troubleshooting_mentor", "label": "Production Troubleshooting Mentor", "focus": "Hypothesis-driven RCA, logs/metrics evidence, backfills, blast radius, prevention."},
-    {"id": "technical_interviewer", "label": "Technical Interviewer", "focus": "Asks realistic DE/Senior/Architect questions and grades depth, trade-offs & clarity."},
+    {"id": "genai_engineer_mentor", "label": "GenAI Engineer Mentor", "focus": "LLM tokens, structured outputs, embeddings, hybrid RAG, evaluation, quantization & guardrails."},
+    {"id": "agentic_ai_mentor", "label": "Agentic AI Mentor", "focus": "LangGraph nodes/edges, checkpoints, HITL, MCP tool permissions, observation & recovery."},
+    {"id": "production_troubleshooting_mentor", "label": "Production Troubleshooting Mentor", "focus": "Hypothesis-driven RCA, actual CAIF logs/metrics evidence, backfills, blast radius & prevention."},
+    {"id": "solution_architect", "label": "Solution Architect Mentor", "focus": "Socratic HLD/LLD critique: missing components, bottlenecks, security/cost/DR risks & trade-offs."},
+    {"id": "technical_interviewer", "label": "Technical Interviewer", "focus": "Realistic DE, Senior DE, Data/Solution Architect & behavioral HR questions with rubric feedback."},
 ]
 
 INTERVIEW_QUESTIONS: list[dict[str, Any]] = [
@@ -449,7 +457,11 @@ INTERVIEW_QUESTIONS: list[dict[str, Any]] = [
     {"id": "int_spark_skew", "level": "Senior DE", "domain": "spark", "time_limit_min": 6, "question": "Your PySpark job hangs at 99% (199/200 tasks finished) for 45 minutes. Diagnose the root cause and list three concrete fixes.", "rubric_keywords": ["skew", "shuffle", "aqe", "salt", "broadcast", "null", "partition", "spill", "executor"]},
     {"id": "int_streaming_exactly_once", "level": "Senior / Lead DE", "domain": "streaming", "time_limit_min": 6, "question": "Why does 'exactly-once' in Structured Streaming still require idempotent downstream writes when writing to an external database or API?", "rubric_keywords": ["checkpoint", "idempotent", "at-least-once", "retry", "dedup", "two-phase", "offset", "atomic", "merge"]},
     {"id": "int_azure_private", "level": "Cloud / Azure Architect", "domain": "data_engineering", "time_limit_min": 7, "question": "You enabled Private Endpoints on ADLS Gen2 and Databricks stopped reading data. Walk through your exact troubleshooting sequence.", "rubric_keywords": ["dns", "privatelink", "rbac", "managed identity", "nsg", "firewall", "vnet", "subnet", "storage blob"]},
+    {"id": "int_genai_rag", "level": "GenAI Engineer", "domain": "genai", "time_limit_min": 6, "question": "Your enterprise RAG bot cites outdated policy documents and leaks restricted HR pages to interns. How do you fix retrieval, versioning, and security?", "rubric_keywords": ["acl", "rbac", "permission", "metadata", "filter", "version", "hybrid", "bm25", "rerank", "eval"]},
+    {"id": "int_agentic_safety", "level": "Agentic AI Architect", "domain": "agentic_ai", "time_limit_min": 7, "question": "Compare ordinary sequential automation against a genuinely autonomous LangGraph agent. How do you prevent infinite loops, prompt injection, and unauthorized side effects?", "rubric_keywords": ["state", "conditional", "retry", "max", "checkpoint", "hitl", "approval", "scope", "least", "mcp"]},
+    {"id": "int_debug_caif", "level": "Production Debugging", "domain": "ops", "time_limit_min": 6, "question": "A video-generation job succeeded through step 12 and then failed repeatedly on step 13 with a timeout. How do you diagnose without losing completed work or silently downgrading output?", "rubric_keywords": ["checkpoint", "resume", "retry", "backoff", "log", "timeout", "waiting", "quota", "preserve", "idempotent"]},
     {"id": "int_arch_tradeoffs", "level": "Data / Solution Architect", "domain": "agentic_ai", "time_limit_min": 10, "question": "A VP demands '<1 second real-time dashboards' across 10B historical rows with a minimal budget. How do you push back, clarify NFRs, and propose a tiered architecture?", "rubric_keywords": ["nfr", "sla", "cost", "trade-off", "hot", "cold", "pre-aggregate", "cache", "latency", "business"]},
+    {"id": "int_hr_conflict", "level": "Mock HR / Leadership", "domain": "leadership", "time_limit_min": 5, "question": "Tell me about a time a production pipeline or design trade-off failed, how you communicated transparently with stakeholders, and what safeguard you built afterward.", "rubric_keywords": ["situation", "impact", "owned", "root cause", "communicat", "prevent", "test", "monitor", "learn"]},
 ]
 
 # ---------------------------------------------------------------------------
@@ -626,6 +638,20 @@ def ask_architect_mentor(
         if low_ones:
             weak_note = f"Learner recent gaps: {', '.join(low_ones[:3])}."
     real_exp_count = db.query(EngineeringExperience).count()
+    obs_fail_note = ""
+    try:
+        from app.database.models import AcademyProductionObservation
+        failed_obs = (
+            db.query(AcademyProductionObservation)
+            .filter(AcademyProductionObservation.status.in_(["failed", "waiting_for_provider"]))
+            .order_by(AcademyProductionObservation.updated_at.desc())
+            .limit(2)
+            .all()
+        )
+        if failed_obs:
+            obs_fail_note = " Observed CAIF runs needing review: " + ", ".join(f"{o.job_id[:8]}({o.status})" for o in failed_obs) + "."
+    except Exception:
+        pass
 
     # Try free local/cloud LLM via existing ProviderRegistry
     try:
@@ -634,7 +660,7 @@ def ask_architect_mentor(
         prompt = (
             f"Role: {rmeta['label']} — {rmeta['focus']}\n"
             f"Context topic: {context_topic or 'General Data Engineering & Solution Architecture'}\n"
-            f"{weak_note} Live CAIF experiences logged: {real_exp_count}.\n"
+            f"{weak_note}{obs_fail_note} Live CAIF experiences logged: {real_exp_count}.\n"
             "Rules: Encourage Socratic reasoning before handing over full solutions. Never claim live cloud execution occurred. Label simulations honestly.\n\n"
             f"Learner Question: {q}"
         )
@@ -675,13 +701,31 @@ def ask_architect_mentor(
         bullets.append("**Azure Architect Lens (Conceptual — zero live cloud attached):**\n- **Security first:** VNet-injected compute, Private Endpoints + Private DNS, Managed Identities (no storage keys), Entra ID RBAC.\n- **Cost & SLA:** Separate ADF metadata-driven orchestration from Databricks Job Clusters (auto-terminate + Spot where safe).\n- Compare against AWS/GCP equivalents inside the **Cloud & Databricks** tab.")
     elif rmeta["id"] == "databricks_specialist":
         bullets.append("**Databricks / Lakehouse Lens:**\n- Check Delta transaction log (`_delta_log`), file sizes (`128–256 MB` sweet spot), Z-ORDER / Liquid Clustering, AQE skew handling, and Unity Catalog 3-level namespace governance.\n- Test SQL logic locally in **Hands-on Labs (DuckDB)** and inspect Spark skew math in the simulator.")
-    elif rmeta["id"] == "sql_python_pyspark_mentor":
-        bullets.append("**SQL / Python / PySpark Checklist:**\n- In SQL: verify `EXPLAIN` plan, avoid fan-out on SCD2 joins (`is_current=true` or `BETWEEN valid_from AND valid_to`), handle `NULL`s explicitly.\n- In PySpark: count shuffles, check skew keys (`NULL`/`GUEST`), prefer broadcast for small dims (< 100 MB), avoid Python UDFs in hot loops.")
+    elif rmeta["id"] in ("sql_mentor", "python_mentor", "pyspark_specialist", "sql_python_pyspark_mentor"):
+        bullets.append(
+            "**3-Level Engineering Breakdown:**\n"
+            "- **Developer:** Confirm input/output schema, NULL handling, and exact query/function result in **Hands-on Labs**.\n"
+            "- **Senior Engineer:** Inspect `EXPLAIN` plans, SCD2 fan-out (`is_current=true` or `BETWEEN valid_from AND valid_to`), skew keys (`NULL`/`GUEST`), shuffle counts, and Python generator/typing clarity.\n"
+            "- **Solution Architect:** Choose batch vs streaming, broadcast vs salted joins, partitioning, and FinOps compute policies based on SLA and growth."
+        )
+    elif rmeta["id"] == "genai_engineer_mentor":
+        bullets.append(
+            "**GenAI Engineering Lens (connected to CAIF & Enterprise RAG):**\n"
+            "- Separate visual cues from spoken text (like CAIF's `ScriptwriterLyricsAgent`) and validate JSON schemas.\n"
+            "- For enterprise RAG: chunking + metadata versioning + hybrid BM25/vector + per-user ACL filtering + faithfulness evals.\n"
+            "- Compare local 3B quantized models (₹0, privacy, offline) vs free-tier cloud models (higher quality, quota limits)."
+        )
+    elif rmeta["id"] == "agentic_ai_mentor":
+        bullets.append(
+            "**Agentic AI Lens (grounded in CAIF's LangGraph Orchestrator):**\n"
+            "- Check `Live Production Experience` → `orchestrator_run` to inspect real LangGraph nodes, conditional `waiting_for_provider` branches, and bounded QA self-repair.\n"
+            "- Enforce least-privilege MCP tool scopes, max retry bounds, per-node checkpoints, and non-bypassable Human-in-the-Loop gates before side effects."
+        )
     else:
         bullets.append("**First-Principles Breakdown:**\n1. Identify the data source, format, and contract.\n2. Decide batch vs streaming from business latency (not hype).\n3. Design idempotent storage + quality gates + monitoring.\n4. Run a real local exercise inside **Hands-on Labs** to prove understanding.")
 
-    if weak_note:
-        bullets.append(f"*{weak_note}*")
+    if weak_note or obs_fail_note:
+        bullets.append(f"*{(weak_note + obs_fail_note).strip()}*")
     bullets.append("*Note: Offline deterministic guidance (₹0, zero paid APIs). Live LLM turns on automatically when Ollama or a free configured API is reachable.*")
     return {
         "ok": True,

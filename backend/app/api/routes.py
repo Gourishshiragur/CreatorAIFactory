@@ -3589,6 +3589,27 @@ def academy_portfolio(db: Session = Depends(get_db)):
     return build_learner_portfolio(db)
 
 
+@router.get("/academy/production-observations")
+def academy_production_observations(status: str = Query(""), limit: int = Query(30, ge=1, le=100), db: Session = Depends(get_db)):
+    from app.services.academy_production_observer import list_production_observations
+    return list_production_observations(db, status=status, limit=limit)
+
+
+@router.get("/academy/production-observations/{job_id}")
+def academy_production_observation_detail(job_id: str, db: Session = Depends(get_db)):
+    from app.services.academy_production_observer import get_production_observation_detail
+    res = get_production_observation_detail(db, job_id=job_id)
+    if not res:
+        raise HTTPException(status_code=404, detail="Production job observation not found")
+    return res
+
+
+@router.get("/academy/real-incidents")
+def academy_real_incidents(limit: int = Query(20, ge=1, le=50), db: Session = Depends(get_db)):
+    from app.services.academy_production_observer import list_real_production_incidents
+    return list_real_production_incidents(db, limit=limit)
+
+
 @router.get("/academy/coverage-matrix")
 def academy_coverage_matrix(db: Session = Depends(get_db)):
     from app.services.academy_service import AcademyService

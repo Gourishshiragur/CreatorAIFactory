@@ -411,7 +411,7 @@ export function ArchitectMentorPanel({ roles }: { roles: any[] }) {
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Bot size={16} color="#38bdf8" /> 7-Role AI Architect Mentor
+            <Bot size={16} color="#38bdf8" /> 11-Role AI Architect Mentor
           </h3>
           <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
             Reuses CAIF's existing free <code>ProviderRegistry</code> (Ollama / free tier) with a deterministic ₹0 offline Socratic fallback when no LLM is reachable.

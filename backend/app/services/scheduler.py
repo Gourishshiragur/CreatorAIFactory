@@ -125,6 +125,11 @@ def enqueue_job(
     db.add(job)
     db.commit()
     db.refresh(job)
+    try:
+        from app.services.academy_production_observer import observe_job_async
+        observe_job_async(job.id, event_type="enqueued", stage_hint="queued")
+    except Exception:
+        pass
     return job
 
 
@@ -158,6 +163,11 @@ def _claim_next_job(db: Session) -> ProductionJob | None:
         job.waiting_reason = ""
         db.commit()
         db.refresh(job)
+        try:
+            from app.services.academy_production_observer import observe_job_async
+            observe_job_async(job.id, event_type="started", stage_hint="running")
+        except Exception:
+            pass
         return job
     return None
 
@@ -205,6 +215,11 @@ def execute_single_job_sync(job_id: str) -> None:
             job.locked_by = None
             job.locked_at = None
             db.commit()
+            try:
+                from app.services.academy_production_observer import observe_job_async
+                observe_job_async(job.id, event_type=job.status, stage_hint=job.current_stage)
+            except Exception:
+                pass
             return
 
         # Fast direct path for owner rejection -> analysis -> revision workflow (preserves originals!)
@@ -331,6 +346,11 @@ def execute_single_job_sync(job_id: str) -> None:
         job.locked_by = None
         job.locked_at = None
         db.commit()
+        try:
+            from app.services.academy_production_observer import observe_job_async
+            observe_job_async(job.id, event_type=job.status, stage_hint=job.current_stage)
+        except Exception:
+            pass
 
 
 def _json_safe(data: dict[str, Any]) -> dict[str, Any]:

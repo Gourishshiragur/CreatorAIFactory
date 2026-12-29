@@ -700,3 +700,29 @@ class AcademyLessonProgress(Base):
     lab_validated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
+
+
+class AcademyProductionObservation(Base):
+    """Read-only automatic observation of actual CAIF ProductionJob runs for Architect Academy.
+
+    Strictly isolated from production execution: observing/analyzing a job NEVER modifies
+    ProductionJob, ContentProject, AgentExecution, MediaAsset, QualityReport, or PublishingRecord.
+    """
+    __tablename__ = "academy_production_observations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    job_id: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    project_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    job_type: Mapped[str] = mapped_column(String(60), default="full_production", nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(240), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(40), default="pending", nullable=False, index=True)
+    engine_name: Mapped[str] = mapped_column(String(60), default="langgraph", nullable=False)
+    code_fingerprint: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    observation_events: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    stage_snapshots: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    linked_assets: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    qa_summary: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    publishing_summary: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    learning_report: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)

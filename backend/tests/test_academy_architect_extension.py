@@ -98,8 +98,8 @@ def test_socratic_critique_7_mentor_roles_interviews_and_honest_portfolio():
         assert "security_governance" in crit["missing_pillars"]
         assert len(crit["guiding_questions"]) == len(crit["missing_pillars"])
 
-        # 7 mentor roles respond offline at ₹0 without exceptions
-        assert len(MENTOR_ROLES) == 7
+        # 11 mentor roles respond offline at ₹0 without exceptions
+        assert len(MENTOR_ROLES) == 11
         for r in MENTOR_ROLES:
             ans = ask_architect_mentor(db, r["id"], "How do I design an idempotent SCD2 pipeline?", context_topic="SCD2")
             assert ans["ok"] is True and len(ans["answer"]) > 40

@@ -155,6 +155,12 @@ class CAIFOrchestrator:
                         return {**st, "failed_step": s_key, "error": out["error"], "ok": False, "context_state": dict(ctx.state)}
                     completed.append(s_key)
                     ctx.state["_completed_steps"] = completed
+                    if job_id:
+                        try:
+                            from app.services.academy_production_observer import observe_job_async
+                            observe_job_async(job_id, event_type="stage_completed", stage_hint=s_key)
+                        except Exception:
+                            pass
                     return {**st, "completed_steps": completed, "context_state": dict(ctx.state), "ok": True}
                 return _node
 

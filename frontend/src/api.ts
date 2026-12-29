@@ -132,6 +132,16 @@ export const api = {
   academySubmitInterview: (body: { question_id: string; answer_text: string }) =>
     req<any>('/academy/interviews/submit', { method: 'POST', body: JSON.stringify(body) }),
   academyPortfolio: () => req<any>('/academy/portfolio'),
+  academyProductionObservations: (status = '', limit = 30) => {
+    const qs = new URLSearchParams();
+    if (status) qs.set('status', status);
+    qs.set('limit', String(limit));
+    return req<any>(`/academy/production-observations?${qs.toString()}`);
+  },
+  academyProductionObservationDetail: (jobId: string) =>
+    req<any>(`/academy/production-observations/${encodeURIComponent(jobId)}`),
+  academyRealIncidents: (limit = 20) =>
+    req<any>(`/academy/real-incidents?limit=${limit}`),
   academyRunPythonLab: (code: string) => req<any>('/academy/labs/run-python', { method: 'POST', body: JSON.stringify({ code }) }),
   academySimulatePipeline: (sim_type: string) => req<any>('/academy/labs/simulate', { method: 'POST', body: JSON.stringify({ sim_type }) }),
   academyModuleLessons: (moduleNumber: number) => req<any>(`/academy/modules/${moduleNumber}/lessons`),

@@ -26,6 +26,7 @@ import {
   PortfolioPanel,
 } from './AcademyArchitectPanels';
 import { AcademyLessonViewer } from './AcademyLessonViewer';
+import { LiveProductionExperiencePanel, RealProductionIncidentsPanel } from './AcademyProductionPanel';
 import { AnimatedDiagramsPanel } from './AnimatedDiagrams';
 import { AcademyView } from './StudioViews';
 
@@ -40,6 +41,8 @@ type AcademySection =
   | 'sql_lab'
   | 'coverage'
   | 'caif_live'
+  | 'live_prod'
+  | 'real_prod_incidents'
   | 'case_studies'
   | 'incidents'
   | 'simulator'
@@ -88,9 +91,10 @@ const TOP_TABS: { id: string; label: string; defaultSection: AcademySection; ite
   {
     id: 'live_caif',
     label: 'Live CAIF Data',
-    defaultSection: 'caif_live',
+    defaultSection: 'live_prod',
     items: [
-      { id: 'caif_live', label: 'Pipeline Explorer' },
+      { id: 'live_prod', label: 'Live Production Experience' },
+      { id: 'caif_live', label: 'DB Lineage Explorer' },
       { id: 'journal', label: 'Agent Logs' },
       { id: 'adrs', label: 'Decisions (ADRs)' },
       { id: 'source', label: 'Source Code' },
@@ -109,9 +113,10 @@ const TOP_TABS: { id: string; label: string; defaultSection: AcademySection; ite
   {
     id: 'incidents',
     label: 'Incidents',
-    defaultSection: 'incidents',
+    defaultSection: 'real_prod_incidents',
     items: [
-      { id: 'incidents', label: 'Real Incidents' },
+      { id: 'real_prod_incidents', label: 'Live CAIF Incidents' },
+      { id: 'incidents', label: 'Incident Library' },
       { id: 'simulator', label: 'Simulator' },
     ],
   },
@@ -120,7 +125,7 @@ const TOP_TABS: { id: string; label: string; defaultSection: AcademySection; ite
     label: 'Mentor & Portfolio',
     defaultSection: 'mentor',
     items: [
-      { id: 'mentor', label: '7-Role AI Mentor' },
+      { id: 'mentor', label: '11-Role AI Mentor' },
       { id: 'interviews', label: 'Timed Interviews' },
       { id: 'portfolio', label: 'Portfolio' },
       { id: 'competencies', label: 'Skills Matrix' },
@@ -140,6 +145,7 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
   const [interviews, setInterviews] = useState<any[]>([]);
   const [portfolio, setPortfolio] = useState<any>(null);
   const [critiqueOut, setCritiqueOut] = useState<any>(null);
+  const [traceJobId, setTraceJobId] = useState('');
   const [overview, setOverview] = useState<any>(null);
   const [modules, setModules] = useState<any[]>([]);
   const [selectedMod, setSelectedMod] = useState<any>(null);
@@ -353,6 +359,19 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
 
       {/* NEW: CROSS-CLOUD EQUIVALENCE & OFFICIAL DOCS */}
       {section === 'cloud_matrix' && <CloudMatrixPanel data={learningPath} />}
+
+      {/* NEW: AUTOMATIC LIVE PRODUCTION EXPERIENCE */}
+      {section === 'live_prod' && <LiveProductionExperiencePanel initialJobId={traceJobId} />}
+
+      {/* NEW: REAL CAIF PRODUCTION INCIDENTS */}
+      {section === 'real_prod_incidents' && (
+        <RealProductionIncidentsPanel
+          onTraceJob={(jobId) => {
+            setTraceJobId(jobId);
+            setSection('live_prod');
+          }}
+        />
+      )}
 
       {/* NEW: READ-ONLY LIVE CAIF PIPELINE EXPLORER */}
       {section === 'caif_live' && <CaifLiveExplorerPanel data={caifExplorer} onRefresh={loadSection} />}
