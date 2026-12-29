@@ -2407,6 +2407,13 @@ def external_discover_endpoint(db: Session = Depends(get_db)):
     return discover_and_persist_external_resources(db)
 
 
+@router.get("/providers/configured-capabilities")
+def configured_capabilities_endpoint(db: Session = Depends(get_db)):
+    """Unified zero-secret-leak snapshot of existing configured providers & verified online generations."""
+    from app.services.external_provider_runner import get_configured_capabilities_snapshot
+    return get_configured_capabilities_snapshot(db)
+
+
 @router.post("/external/probe-space")
 def external_probe_space_endpoint(body: dict[str, Any]):
     from app.services.external_provider_runner import probe_gradio_space_api

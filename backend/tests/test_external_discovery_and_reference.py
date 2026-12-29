@@ -59,3 +59,13 @@ def test_reference_and_external_endpoints():
     assert r.status_code == 200 and r.json()["selected_visual_engine"] is not None
     ig = client.post("/api/reference/analyze-url", json={"url": "https://instagram.com/reel/test/"})
     assert ig.status_code == 200 and ig.json()["analysis"]["action_required"] == "upload_mp4"
+    cc = client.get("/api/providers/configured-capabilities")
+    assert cc.status_code == 200
+    body = cc.json()
+    assert body["zero_budget_enforced"] is True and body["allow_paid_providers"] is False
+    assert body["configured_count"] >= 2
+    import re
+    raw = str(body)
+    assert not re.search(r"AIza[0-9A-Za-z\-_]{20,}", raw)
+    assert not re.search(r"hf_[0-9A-Za-z]{20,}", raw)
+    assert not re.search(r"gsk_[0-9A-Za-z]{20,}", raw)

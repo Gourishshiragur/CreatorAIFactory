@@ -336,3 +336,50 @@ def run_gradio_generation_and_verify(
     except Exception as exc:
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
         return {"ok": False, "space_id": space_id, "api_name": api_name, "latency_ms": elapsed_ms, "error": str(exc)[:260]}
+
+
+def get_configured_capabilities_snapshot(db: Session) -> dict[str, Any]:
+    """Unified zero-secret-leak snapshot of existing configured providers + verified online benchmarks."""
+    from app.providers.secrets_and_policy import list_all_credential_statuses
+
+    raw_creds = list_all_credential_statuses()
+    configured = []
+    missing_optional = []
+    for c in raw_creds:
+        entry = {
+            "provider_id": c.get("provider_id"),
+            "label": c.get("label"),
+            "configured": bool(c.get("configured")),
+            "card_required": bool(c.get("card_required")),
+            "commercial_safe": bool(c.get("commercial_safe")),
+            "source": next((f.get("source") for f in (c.get("fields") or {}).values() if f.get("configured")), "none"),
+        }
+        if entry["configured"]:
+            configured.append(entry)
+        else:
+            missing_optional.append(entry)
+
+    online_verified = (
+        db.query(ProviderBenchmark)
+        .filter(ProviderBenchmark.execution_location == "ONLINE", ProviderBenchmark.status == "COMPLETED")
+        .all()
+    )
+    return {
+        "ok": True,
+        "zero_budget_enforced": True,
+        "allow_paid_providers": False,
+        "configured_providers": configured,
+        "configured_count": len(configured),
+        "missing_optional_providers": missing_optional,
+        "discovered_resources_total": db.query(DiscoveredResource).count(),
+        "verified_online_generations": [
+            {
+                "provider_id": b.provider_id,
+                "capability": b.capability,
+                "latency_ms": b.latency_ms,
+                "last_message": b.last_message,
+                "evaluated_at": b.evaluated_at.isoformat() if b.evaluated_at else "",
+            }
+            for b in online_verified
+        ],
+    }
