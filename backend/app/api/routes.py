@@ -1700,6 +1700,38 @@ def structure_script_endpoint(body: dict[str, Any]):
     )
 
 
+@router.get("/animation/opensource-stack")
+def get_opensource_animation_stack():
+    from app.services.cinematic_lighting import OPENSOURCE_ANIMATION_STACK
+    return {"ok": True, "zero_budget_enforced": True, "count": len(OPENSOURCE_ANIMATION_STACK), "stack": OPENSOURCE_ANIMATION_STACK}
+
+
+@router.get("/animation/lighting-presets")
+def get_lighting_presets(preset_id: str = ""):
+    from app.services.cinematic_lighting import LIGHTING_PRESETS, build_blender_lighting_snippet
+    if preset_id:
+        if preset_id not in LIGHTING_PRESETS:
+            raise HTTPException(status_code=404, detail=f"Unknown preset: {preset_id}")
+        return {"ok": True, "preset_id": preset_id, "preset": LIGHTING_PRESETS[preset_id], "blender_bpy_snippet": build_blender_lighting_snippet(preset_id)}
+    return {"ok": True, "presets": [{"id": k, "label": v["label"], "view_transform": v["view_transform"], "look": v["look"], "fog_density": v["fog_density"], "dof_fstop": v["dof_fstop"]} for k, v in LIGHTING_PRESETS.items()]}
+
+
+@router.post("/animation/polyhaven/fetch")
+def fetch_polyhaven_asset_endpoint(body: dict[str, Any]):
+    from app.services.cinematic_lighting import fetch_polyhaven_cc0_asset
+    asset_id = str(body.get("asset_id") or "").strip()
+    if not asset_id:
+        raise HTTPException(status_code=400, detail="asset_id is required (e.g. 'moonless_golf' or 'dikhololo_night').")
+    res = fetch_polyhaven_cc0_asset(
+        asset_id=asset_id,
+        asset_type=str(body.get("asset_type") or "hdris"),
+        resolution=str(body.get("resolution") or "1k"),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=502, detail=res.get("error", "Poly Haven fetch failed."))
+    return res
+
+
 @router.get("/scripts/camera-presets")
 def list_camera_presets():
     from app.services.production_script import (

@@ -49,6 +49,8 @@ storage/projects/*
 !storage/projects/.gitkeep
 storage/productions/*
 !storage/productions/.gitkeep
+storage/assets/*
+!storage/assets/.gitkeep
 storage/cache/*
 storage/archive/*
 storage/models/*
