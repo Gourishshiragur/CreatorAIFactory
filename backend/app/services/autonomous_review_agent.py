@@ -236,6 +236,64 @@ def review_development_task(
     return {"review_id": rec.id, **output}
 
 
+def measure_temporal_motion(video_path: Path, sample_count: int = 8) -> dict[str, Any]:
+    """Measure real frame-to-frame pixel delta to catch static slideshows disguised as animation."""
+    ffmpeg = get_settings().resolve_ffmpeg()
+    if not ffmpeg or not video_path.is_file():
+        return {"ok": False, "motion_score": 0.0, "classification": "UNKNOWN"}
+    import numpy as np
+
+    probe = FFmpegService().probe(video_path)
+    dur = float(probe.get("duration_sec") or 0.0)
+    if dur < 0.5:
+        return {"ok": False, "motion_score": 0.0, "classification": "TOO_SHORT"}
+    w, h = 160, 90
+    frames: list[np.ndarray] = []
+    for i in range(sample_count):
+        ts = min(max(0.05, dur * (i + 0.5) / sample_count), max(0.05, dur - 0.1))
+        proc = subprocess.run(
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{ts:.2f}", "-i", str(video_path),
+             "-frames:v", "1", "-s", f"{w}x{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            capture_output=True,
+            timeout=15,
+        )
+        if proc.returncode == 0 and len(proc.stdout) == w * h * 3:
+            frames.append(np.frombuffer(proc.stdout, dtype=np.uint8).astype(np.float32))
+    if len(frames) < 2:
+        return {"ok": False, "motion_score": 0.0, "classification": "UNREADABLE"}
+    deltas = [float(np.mean(np.abs(frames[i] - frames[i - 1]))) for i in range(1, len(frames))]
+    avg_delta = sum(deltas) / len(deltas)
+    # Also compute adjacent short-step delta (0.15s apart) to distinguish static holds from real animation
+    t_mid = max(0.2, dur * 0.5)
+    pair: list[np.ndarray] = []
+    for dt in (0.0, 0.15):
+        p2 = subprocess.run(
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{t_mid + dt:.2f}", "-i", str(video_path),
+             "-frames:v", "1", "-s", f"{w}x{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            capture_output=True,
+            timeout=15,
+        )
+        if p2.returncode == 0 and len(p2.stdout) == w * h * 3:
+            pair.append(np.frombuffer(p2.stdout, dtype=np.uint8).astype(np.float32))
+    short_delta = float(np.mean(np.abs(pair[1] - pair[0]))) if len(pair) == 2 else 0.0
+
+    if short_delta < 0.8 and avg_delta < 2.0:
+        cls = "STATIC_SLIDESHOW_REJECTED"
+    elif short_delta >= 2.2:
+        cls = "GENUINE_TEMPORAL_MOTION"
+    else:
+        cls = "SUBTLE_MOTION"
+    return {
+        "ok": True,
+        "frames_sampled": len(frames),
+        "avg_scene_delta": round(avg_delta, 2),
+        "short_step_015s_delta": round(short_delta, 2),
+        "motion_score": round(min(100.0, short_delta * 10.0 + avg_delta * 1.5), 1),
+        "classification": cls,
+        "is_static_slideshow": cls == "STATIC_SLIDESHOW_REJECTED",
+    }
+
+
 def detect_black_frames(video_path: Path, min_black_sec: float = 1.5) -> dict[str, Any]:
     """Run real FFmpeg blackdetect filter to catch missing/black/corrupted scenes."""
     ffmpeg = get_settings().resolve_ffmpeg()
@@ -291,9 +349,12 @@ def review_content_video(
         min_duration_sec=float(proj.duration_target_sec or 180) * 0.85,
     )
     bf = detect_black_frames(target_path, min_black_sec=2.5)
+    motion = measure_temporal_motion(target_path)
     findings = list(qa.get("defects") or [])
     if bf.get("ok") and bf.get("black_segment_count", 0) > 2:
         findings.append(f"Detected {bf['black_segment_count']} extended black segments (>2.5s).")
+    if motion.get("ok") and motion.get("is_static_slideshow"):
+        findings.append("STATIC SLIDESHOW DETECTED: temporal motion score too low for real animation/video.")
 
     passed = bool(qa.get("passed")) and len(findings) == 0
     verdict = "PASS" if passed else "REJECT"
@@ -308,6 +369,7 @@ def review_content_video(
         "requested_duration_sec": proj.duration_target_sec,
         "resolution": f"{probe.get('width', 0)}x{probe.get('height', 0)}",
         "black_frames": bf,
+        "temporal_motion": motion,
         "findings": findings,
         "next_action": "ready_for_owner_publish_approval" if passed else "return_for_correction",
     }

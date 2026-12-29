@@ -30,6 +30,9 @@ def _lerp_color(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) ->
 def _load_font(size: int, bold: bool = False):
     from PIL import ImageFont
     candidates = [
+        r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf",
+        r"C:\Windows\Fonts\Nirmala.ttc",
+        r"C:\Windows\Fonts\mangalb.ttf" if bold else r"C:\Windows\Fonts\mangal.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf",
         r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
         r"C:\Windows\Fonts\consolab.ttf" if bold else r"C:\Windows\Fonts\consola.ttf",
@@ -37,9 +40,12 @@ def _load_font(size: int, bold: bool = False):
     for path in candidates:
         if Path(path).exists():
             try:
-                return ImageFont.truetype(path, size)
+                return ImageFont.truetype(path, size, index=1 if (bold and path.lower().endswith(".ttc")) else 0)
             except Exception:
-                continue
+                try:
+                    return ImageFont.truetype(path, size)
+                except Exception:
+                    continue
     return ImageFont.load_default()
 
 

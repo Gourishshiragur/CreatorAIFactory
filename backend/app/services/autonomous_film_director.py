@@ -160,17 +160,48 @@ def _infer_characters(prompt: str, genre: str, voice_preset: str) -> list[dict[s
     return chars
 
 
+def select_production_mode_priority(
+    requested_style: str = "auto",
+    colab_ready: bool = False,
+    hf_ready: bool = False,
+    blender_ready: bool = True,
+    procedural_2d_ready: bool = True,
+) -> dict[str, Any]:
+    """Strict 4-tier quality priority: Photorealistic AI Video -> Real 3D -> Real 2D -> Queued (NEVER slideshow!)."""
+    req = (requested_style or "auto").lower()
+    if req in ("auto", "auto_best_quality", "photorealistic_cinema"):
+        if colab_ready:
+            return {"selected_mode": "photorealistic_ai_video_colab", "tier": 1, "reason": "Free Colab T4 GPU online — using real AI video."}
+        if hf_ready and req == "photorealistic_cinema":
+            return {"selected_mode": "photorealistic_ai_video_hf_zerogpu", "tier": 1, "reason": "HF ZeroGPU token configured — subject to daily free quota cap."}
+        if blender_ready:
+            return {"selected_mode": "real_3d_blender", "tier": 2, "reason": "Free photorealistic GPU offline; falling back to real Blender 3D geometry & cameras (not slideshow)."}
+        if procedural_2d_ready:
+            return {"selected_mode": "real_2d_procedural", "tier": 3, "reason": "Blender unavailable; falling back to articulated 2D character animation (not slideshow)."}
+        return {"selected_mode": "queued_waiting_for_compute", "tier": 4, "reason": "No suitable rendering engine available; safely queued."}
+    if "3d" in req or "clay" in req:
+        if blender_ready:
+            return {"selected_mode": "real_3d_blender", "tier": 2, "reason": "Requested 3D/claymation style using local Blender 5.3."}
+        return {"selected_mode": "queued_waiting_for_compute", "tier": 4, "reason": "Blender not available for requested 3D style."}
+    if "2d" in req:
+        if procedural_2d_ready:
+            return {"selected_mode": "real_2d_procedural", "tier": 3, "reason": "Requested 2D style using articulated 2D character animator."}
+    return {"selected_mode": "queued_waiting_for_compute", "tier": 4, "reason": "Preserving job safely — zero silent slideshow substitution."}
+
+
 def _build_shot_by_shot_plan(parsed: dict[str, Any], prompt: str, clip_sec: float = 8.0) -> list[dict[str, Any]]:
     dur = float(parsed["requested_duration_sec"])
     n_shots = max(6, int(round(dur / clip_sec)))
     movements = ["dolly_in", "tracking_shot", "over_the_shoulder", "rack_focus", "handheld", "dutch_angle", "dolly_out", "pov"]
     lenses = ["24mm", "35mm", "50mm", "85mm"]
     acts = ["Setup & Atmosphere", "Inciting Mystery", "Escalation & Dread", "Confrontation", "Climax & Twist", "Lingering Aftermath"]
+    emotions = ["uneasy", "curious", "fear", "suspense", "sadness", "shock"]
     shots: list[dict[str, Any]] = []
     for i in range(n_shots):
         act_idx = min(len(acts) - 1, int((i / max(n_shots, 1)) * len(acts)))
         mv = movements[i % len(movements)]
         fl = lenses[i % len(lenses)]
+        emo = emotions[act_idx]
         cine = build_cinematography_spec(
             camera_system=parsed["camera_system"],
             lens_type=parsed["lens_type"],
@@ -183,6 +214,15 @@ def _build_shot_by_shot_plan(parsed: dict[str, Any], prompt: str, clip_sec: floa
             lens_breathing=True,
             focus_pulling=(mv == "rack_focus"),
         )
+        acting_plan = {
+            "emotion": emo,
+            "facial_expression": "widened tense eyes, subtle brow furrow" if emo in ("fear", "shock") else "focused restrained gaze, natural eye blink",
+            "eye_direction": "toward side mirror / doorway" if emo in ("fear", "suspense") else "forward toward scene partner",
+            "body_movement": "subtle head turn, shoulders tense, chest breathing rise" if i % 2 == 0 else "measured forward step with natural weight shift",
+            "hand_gesture": "tight grip on prop/handlebar" if emo in ("fear", "suspense") else "open expressive reaction gesture",
+            "mouth_movement": "lip_sync_envelope_driven",
+            "dialogue_timing": f"{round(i * clip_sec + 1.0, 1)}s–{round((i + 1) * clip_sec - 0.8, 1)}s",
+        }
         shots.append({
             "shot_index": i + 1,
             "start_sec": round(i * clip_sec, 1),
@@ -193,6 +233,7 @@ def _build_shot_by_shot_plan(parsed: dict[str, Any], prompt: str, clip_sec: floa
             "movement": mv,
             "voice_preset": parsed["voice_preset"],
             "music_mood": parsed["music_mood"],
+            "acting_plan": acting_plan,
             "prompt_block": cine["prompt_block"],
             "status": "planned",
         })
