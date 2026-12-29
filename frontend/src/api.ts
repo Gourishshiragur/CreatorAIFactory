@@ -147,6 +147,8 @@ export const api = {
 
   buildDirectorPack: (body: { project_id?: string; text?: string; title?: string; category?: string; language?: string; clip_duration_sec?: number; min_total_sec?: number; camera_preset?: string }) =>
     req<any>('/scripts/director-pack', { method: 'POST', body: JSON.stringify(body) }),
+  autoDirect: (body: { topic: string; title?: string; category?: string; language?: string; auto_fetch_cc0?: boolean; probe_github?: boolean }) =>
+    req<any>('/production/auto-direct', { method: 'POST', body: JSON.stringify(body) }),
   importNativeClips: async (projectId: string, files: File[], addAmbientBed = true, minDurationSec = 180) => {
     const fd = new FormData();
     files.forEach((f) => fd.append('files', f));

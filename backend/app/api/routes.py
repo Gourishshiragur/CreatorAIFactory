@@ -2046,6 +2046,24 @@ def get_trending_narration_voices():
     return {"ok": True, "zero_budget_enforced": True, "voices": TRENDING_NARRATION_VOICES}
 
 
+@router.post("/production/auto-direct")
+def auto_direct_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    """One-topic autonomous setup: picks category, >=3min plan, AgX lighting, trending free voice, CC0 assets & GitHub stack."""
+    from app.services.auto_director import auto_direct_topic
+    res = auto_direct_topic(
+        topic=str(body.get("topic") or body.get("prompt") or ""),
+        title=str(body.get("title") or ""),
+        category=str(body.get("category") or ""),
+        language=str(body.get("language") or ""),
+        auto_fetch_cc0=bool(body.get("auto_fetch_cc0", True)),
+        probe_github=bool(body.get("probe_github", False)),
+        db=db,
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Auto-direct failed."))
+    return res
+
+
 @router.post("/audio/mix-four-bus")
 def mix_four_bus_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
     from app.services.production_script import check_audio_quality

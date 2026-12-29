@@ -136,6 +136,37 @@ export function UnifiedStoryWorkspace({
   const [mergeBusy, setMergeBusy] = useState(false);
   const [addAmbientBed, setAddAmbientBed] = useState(true);
   const [mergeResult, setMergeResult] = useState<any>(null);
+  const [autoPlan, setAutoPlan] = useState<any>(null);
+  const [autoBusy, setAutoBusy] = useState(false);
+
+  const runAutoDirect = async () => {
+    const q = (brief.trim() || title.trim() || screenplay.trim());
+    if (!q) { setErr('Enter a topic or story title first.'); return; }
+    setAutoBusy(true); setErr(''); setNotice('');
+    try {
+      const res = await api.autoDirect({ topic: q, title: title.trim(), auto_fetch_cc0: true, probe_github: true });
+      setAutoPlan(res);
+      const d = res.auto_decisions || {};
+      if (d.category) setCategory(d.category);
+      if (d.language) setLanguage(d.language);
+      if (d.min_duration_sec) setMinDur(String(d.min_duration_sec));
+      if (d.target_duration_sec) setCustomDur(Number(d.target_duration_sec));
+      if (res.director_pack_markdown) {
+        setDirectorPack({
+          shot_count: res.director_pack_summary?.shot_count || 0,
+          clip_duration_sec: 8,
+          total_duration_sec: res.director_pack_summary?.total_duration_sec || 0,
+          lip_sync_shot_count: res.director_pack_summary?.lip_sync_shot_count || 0,
+          markdown: res.director_pack_markdown,
+        });
+      }
+      setNotice(`Auto-Director ready: ${d.lighting_label} · ${res.live_readiness?.video_route} · ${res.live_readiness?.voice_route}`);
+    } catch (e: any) {
+      setErr(e?.message || 'Auto-Director failed.');
+    } finally {
+      setAutoBusy(false);
+    }
+  };
 
   const generateDirectorPack = async () => {
     setDirectorBusy(true); setErr(''); setNotice('');
@@ -747,6 +778,9 @@ export function UnifiedStoryWorkspace({
               </div>
             </div>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn sm" disabled={autoBusy} onClick={runAutoDirect}>
+                {autoBusy ? 'Selecting...' : '✨ Auto-Pick Best Free Tools'}
+              </button>
               <button className="btn sm" disabled={directorBusy} onClick={generateDirectorPack}>
                 {directorBusy ? 'Building Pack...' : '🎬 Generate 8s Director Pack'}
               </button>
@@ -759,6 +793,25 @@ export function UnifiedStoryWorkspace({
               </label>
             </div>
           </div>
+
+          {autoPlan && (
+            <div className="mt" style={{ borderTop: '1px solid var(--border)', paddingTop: 10, fontSize: 12 }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="badge ok">Lighting: {autoPlan.auto_decisions?.lighting_label}</span>
+                <span className="badge info">Video: {autoPlan.live_readiness?.video_route}</span>
+                <span className="badge ok">Voice: {autoPlan.live_readiness?.voice_route}</span>
+                <span className="badge info">CC0 Assets: {(autoPlan.cc0_assets_prepared || []).length} checked</span>
+              </div>
+              <div className="muted mt" style={{ fontSize: 11.5 }}>
+                Open-source stack: {(autoPlan.selected_opensource_stack || []).map((s: any) => s.name).join(' · ')}
+              </div>
+              {(autoPlan.trending_github_discovered || []).length > 0 && (
+                <div className="muted mt" style={{ fontSize: 11 }}>
+                  Trending GitHub (read-only discovery): {(autoPlan.trending_github_discovered || []).map((g: any) => `${g.name} (★${g.stars})`).join(' · ')}
+                </div>
+              )}
+            </div>
+          )}
 
           {directorPack && (
             <div className="mt" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
