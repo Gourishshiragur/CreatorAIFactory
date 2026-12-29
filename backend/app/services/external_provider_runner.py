@@ -383,3 +383,207 @@ def get_configured_capabilities_snapshot(db: Session) -> dict[str, Any]:
             for b in online_verified
         ],
     }
+
+
+def _assess_install_safety(domain: str, is_hf_space: bool, local_has_gpu: bool) -> dict[str, Any]:
+    """Never blindly download multi-GB CUDA weights onto a CPU-only Intel laptop."""
+    if is_hf_space:
+        return {
+            "install_mode": "REMOTE_FREE_INFERENCE",
+            "safe_auto_install_local": False,
+            "reason": "Accessed remotely via official gradio_client API under free quota; zero disk/VRAM footprint on laptop.",
+        }
+    if domain in ("ai_video_i2v_t2v", "lipsync_facial_animation", "hindi_dialogue_singing", "music_and_sfx") and not local_has_gpu:
+        return {
+            "install_mode": "REMOTE_FREE_GPU_ONLY",
+            "safe_auto_install_local": False,
+            "reason": "Requires CUDA GPU (6–24 GB VRAM) and multi-GB weights; excluded from blind local laptop download.",
+        }
+    if domain in ("3d_blender_rigging", "video_editing_rendering"):
+        return {
+            "install_mode": "LOCAL_APP_OR_SCRIPT",
+            "safe_auto_install_local": False,
+            "reason": "Blender 5.3.1 and FFmpeg are already installed locally; verify license before adding third-party add-ons.",
+        }
+    return {
+        "install_mode": "EVALUATE_LIGHTWEIGHT_CPU",
+        "safe_auto_install_local": False,
+        "reason": "Open-source tool cataloged for review; verify license, disk size & Python compatibility before installing.",
+    }
+
+
+def discover_animation_studio_resources(db: Session, timeout: float = 10.0) -> dict[str, Any]:
+    """Hardware-aware autonomous discovery across all 8 animation production domains (₹0, no blind downloads)."""
+    from app.providers.hardware import get_system_resources
+
+    now = datetime.now(timezone.utc)
+    hw = get_system_resources()
+    local_has_gpu = bool(hw.has_cuda)
+    ua = {"User-Agent": "CreatorAIFactory/2.0 (https://github.com/Gourishshiragur/CreatorAIFactory)"}
+
+    domain_queries_gh = [
+        ("2d_animation_software", "opentoonz OR synfig OR pencil2d OR krita animation"),
+        ("3d_blender_rigging", "blender rigging OR mpfb2 OR animation"),
+        ("motion_capture_rigging", "freemocap OR rtmpose OR motion capture blender"),
+        ("ai_video_i2v_t2v", "wan2.2 OR ltx-video OR framepack"),
+        ("hindi_dialogue_singing", "hindi tts OR voxcpm OR singing voice synthesis"),
+        ("music_and_sfx", "audiocraft musicgen OR sound effects generation"),
+        ("lipsync_facial_animation", "musetalk OR latentsync OR liveportrait"),
+        ("video_editing_rendering", "ffmpeg python video editing OR movis"),
+    ]
+    domain_queries_hf = [
+        ("ai_video_i2v_t2v", "wan 2.2"),
+        ("hindi_dialogue_singing", "hindi tts"),
+        ("hindi_dialogue_singing", "singing voice"),
+        ("music_and_sfx", "musicgen"),
+        ("lipsync_facial_animation", "musetalk"),
+    ]
+
+    discovered: list[dict[str, Any]] = []
+    source_results: dict[str, str] = {}
+
+    with httpx.Client(timeout=timeout, headers=ua, follow_redirects=True) as client:
+        for domain, q in domain_queries_hf:
+            try:
+                r = client.get("https://huggingface.co/api/spaces", params={"search": q, "sort": "likes", "direction": "-1", "limit": 3})
+                if r.status_code != 200:
+                    source_results[f"hf:{domain}:{q}"] = f"HTTP {r.status_code}"
+                    continue
+                items = r.json()
+                source_results[f"hf:{domain}:{q}"] = f"ok:{len(items)}"
+                for sp in items:
+                    sid = str(sp.get("id") or "")
+                    if not sid:
+                        continue
+                    sdk = str(sp.get("sdk") or "gradio")
+                    likes = int(sp.get("likes") or 0)
+                    is_zg = "zero" in sid.lower() or "zerogpu" in str(sp.get("tags") or []).lower()
+                    safety = _assess_install_safety(domain, is_hf_space=True, local_has_gpu=local_has_gpu)
+                    bucket = classify_external_resource(
+                        is_paid=False,
+                        has_public_space=(sdk == "gradio"),
+                        quota_limited=is_zg,
+                        requires_gpu_weights=(sdk != "gradio"),
+                        license_str=str(sp.get("license") or "verify_space_card"),
+                        reachable=True,
+                    )
+                    discovered.append({
+                        "resource_key": f"hf_space:{sid}",
+                        "name": f"{sid} (HF Space)",
+                        "domain": domain,
+                        "adapter_type": "gradio_space" if sdk == "gradio" else "manual_only",
+                        "endpoint_url": f"https://huggingface.co/spaces/{sid}",
+                        "source_url": f"https://huggingface.co/spaces/{sid}",
+                        "model_id": sid,
+                        "capabilities": [domain, sdk, "remote_free_inference"],
+                        "classification": bucket,
+                        "license": str(sp.get("license") or "verify_space_card"),
+                        "rate_limits": "Shared HF ZeroGPU daily quota" if is_zg else "Public queue / rate-limited",
+                        "install_safety": safety,
+                        "evidence": f"Discovered {now.strftime('%Y-%m-%d')} ({likes} likes, {safety['install_mode']}).",
+                    })
+            except Exception as exc:
+                source_results[f"hf:{domain}:{q}"] = str(exc)[:90]
+
+        for domain, q in domain_queries_gh:
+            try:
+                r = client.get(
+                    "https://api.github.com/search/repositories",
+                    params={"q": f"{q} stars:>100", "sort": "stars", "order": "desc", "per_page": 2},
+                    headers={"Accept": "application/vnd.github+json"},
+                )
+                if r.status_code != 200:
+                    source_results[f"gh:{domain}"] = f"HTTP {r.status_code}"
+                    continue
+                items = r.json().get("items") or []
+                source_results[f"gh:{domain}"] = f"ok:{len(items)}"
+                for it in items:
+                    full = str(it.get("full_name") or "")
+                    if not full:
+                        continue
+                    lic = (it.get("license") or {}).get("spdx_id") or "unknown"
+                    stars = int(it.get("stargazers_count") or 0)
+                    safety = _assess_install_safety(domain, is_hf_space=False, local_has_gpu=local_has_gpu)
+                    bucket = classify_external_resource(
+                        is_paid=False,
+                        has_public_space=False,
+                        requires_gpu_weights=(safety["install_mode"] == "REMOTE_FREE_GPU_ONLY"),
+                        license_str=lic,
+                        reachable=True,
+                    )
+                    discovered.append({
+                        "resource_key": f"github:{full}",
+                        "name": full,
+                        "domain": domain,
+                        "adapter_type": "manual_only",
+                        "endpoint_url": str(it.get("html_url") or ""),
+                        "source_url": str(it.get("html_url") or ""),
+                        "model_id": full,
+                        "capabilities": [domain, "open_source_repo"],
+                        "classification": bucket,
+                        "license": lic,
+                        "rate_limits": safety["reason"],
+                        "install_safety": safety,
+                        "evidence": f"Discovered {now.strftime('%Y-%m-%d')} ({stars} stars, lic={lic}, {safety['install_mode']}).",
+                    })
+            except Exception as exc:
+                source_results[f"gh:{domain}"] = str(exc)[:90]
+
+    inserted, updated = 0, 0
+    for d in discovered:
+        row = db.query(DiscoveredResource).filter(DiscoveredResource.resource_key == d["resource_key"]).first()
+        if row:
+            row.name = d["name"]
+            row.classification = d["classification"]
+            row.capabilities = d["capabilities"]
+            row.license = d["license"]
+            row.rate_limits = d["rate_limits"]
+            row.evidence = d["evidence"]
+            row.last_checked_at = now
+            updated += 1
+        else:
+            db.add(
+                DiscoveredResource(
+                    resource_key=d["resource_key"],
+                    name=d["name"],
+                    adapter_type=d["adapter_type"],
+                    endpoint_url=d["endpoint_url"],
+                    model_id=d["model_id"],
+                    capabilities=d["capabilities"],
+                    classification=d["classification"],
+                    verification_status="pending_verification",
+                    production_enabled=False,
+                    card_required=False,
+                    commercial_safe=d["license"].lower() in ("mit", "apache-2.0", "bsd-3-clause", "bsd-2-clause", "cc0-1.0"),
+                    license=d["license"],
+                    rate_limits=d["rate_limits"],
+                    evidence=d["evidence"],
+                    source_url=d["source_url"],
+                    last_checked_at=now,
+                    auto_discovered=True,
+                )
+            )
+            inserted += 1
+    db.commit()
+
+    by_domain: dict[str, int] = {}
+    for d in discovered:
+        by_domain[d["domain"]] = by_domain.get(d["domain"], 0) + 1
+
+    return {
+        "ok": len(discovered) > 0,
+        "checked_at": now.isoformat(),
+        "local_hardware": {
+            "cpu_count": hw.cpu_count,
+            "ram_total_gb": round(hw.total_ram_mb / 1024.0, 1),
+            "cuda_gpu_available": local_has_gpu,
+            "gpu_summary": hw.gpu_summary,
+            "blind_large_downloads_blocked": True,
+        },
+        "total_discovered": len(discovered),
+        "inserted": inserted,
+        "updated": updated,
+        "by_domain": by_domain,
+        "source_results": source_results,
+        "sample_items": discovered[:16],
+    }

@@ -3901,6 +3901,71 @@ def schedule_daily_youtube_shorts_endpoint(db: Session = Depends(get_db)):
     return {"ok": True, "job": _serialize_job(job)}
 
 
+@router.post("/trends/animation-research")
+def run_animation_shorts_research_endpoint(body: dict[str, Any] | None = None, db: Session = Depends(get_db)):
+    """Execute live daily YouTube Animation Shorts research across 6 animation formats (₹0)."""
+    _, ws = _default_workspace(db)
+    per_ch = int((body or {}).get("per_channel") or 4)
+    return TrendDiscoveryService().run_animation_shorts_research_cycle(db, ws.id, per_channel=max(1, min(8, per_ch)))
+
+
+@router.get("/trends/animation-latest")
+def get_latest_animation_shorts_report(db: Session = Depends(get_db)):
+    import json
+    from app.database.models import ProductionJob
+    _, ws = _default_workspace(db)
+    rp = TrendDiscoveryService()._animation_report_path()
+    report = json.loads(rp.read_text(encoding="utf-8")) if rp.is_file() else None
+    jobs = (
+        db.query(ProductionJob)
+        .filter(ProductionJob.workspace_id == ws.id, ProductionJob.job_type == "youtube_animation_trend_research")
+        .order_by(ProductionJob.created_at.desc())
+        .limit(5)
+        .all()
+    )
+    return {
+        "ok": True,
+        "report": report,
+        "scheduled_jobs": [_serialize_job(j) for j in jobs],
+    }
+
+
+@router.post("/trends/animation-schedule-daily")
+def schedule_daily_animation_shorts_endpoint(db: Session = Depends(get_db)):
+    from app.services.scheduler import ensure_daily_animation_shorts_job
+    _, ws = _default_workspace(db)
+    job = ensure_daily_animation_shorts_job(db, ws.id)
+    if not job:
+        raise HTTPException(status_code=400, detail="Could not schedule daily YouTube Animation Shorts job.")
+    return {"ok": True, "job": _serialize_job(job)}
+
+
+@router.post("/discovery/animation-resources")
+def discover_animation_resources_endpoint(db: Session = Depends(get_db)):
+    """Hardware-aware autonomous discovery across 8 animation production domains (no blind GPU downloads)."""
+    from app.services.external_provider_runner import discover_animation_studio_resources
+    return discover_animation_studio_resources(db)
+
+
+@router.get("/reports/daily-creator")
+def get_daily_creator_report_endpoint(db: Session = Depends(get_db)):
+    """Return the complete A–H Daily Autonomous Creator Report backed by live DB & verified files."""
+    _, ws = _default_workspace(db)
+    return TrendDiscoveryService().build_daily_creator_report(db, ws.id)
+
+
+@router.post("/animation/produce-short")
+def produce_cinematic_short_endpoint(body: dict[str, Any] | None = None, db: Session = Depends(get_db)):
+    """Autonomously produce & verify an original 9:16 Hindi animated YouTube Short with lip-sync & motion QA."""
+    from app.services.animator_2d import produce_autonomous_animation_short
+    user, ws = _default_workspace(db)
+    use_gemini = bool((body or {}).get("use_gemini_first", True))
+    res = produce_autonomous_animation_short(db, ws.id, user.id, use_gemini_first=use_gemini)
+    if not res.get("ok"):
+        raise HTTPException(status_code=500, detail=res.get("error", "Animated Short production failed"))
+    return res
+
+
 @router.post("/songs/{song_id}/verify-vocal")
 def verify_song_vocal(song_id: str, body: VerifyVocalIn, db: Session = Depends(get_db)):
     comp = db.query(SongComposition).filter(SongComposition.id == song_id).first()

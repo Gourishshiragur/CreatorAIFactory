@@ -207,6 +207,33 @@ def execute_single_job_sync(job_id: str) -> None:
             db.commit()
             return
 
+        # Fast direct path for daily autonomous YouTube Animation Shorts Research
+        if job.job_type == "youtube_animation_trend_research":
+            from app.services.trends_service import TrendDiscoveryService
+            per_ch = int((job.payload or {}).get("per_channel") or 4)
+            rep = TrendDiscoveryService().run_animation_shorts_research_cycle(db, job.workspace_id, per_channel=per_ch)
+            job.result = {
+                "candidates_total": rep.get("candidates_total", 0),
+                "shorts_count": rep.get("shorts_count", 0),
+                "emerging_count": rep.get("emerging_count", 0),
+                "saved_new_db_rows": rep.get("saved_new_db_rows", 0),
+                "checked_at": rep.get("checked_at", ""),
+            }
+            if rep.get("ok"):
+                job.status = "completed"
+                job.progress_pct = 100
+                job.current_stage = "completed"
+                job.error_message = ""
+                job.completed_at = datetime.now(timezone.utc)
+            else:
+                job.status = "failed"
+                job.current_stage = "failed:youtube_animation_feeds"
+                job.error_message = "; ".join(rep.get("feed_errors") or ["All animation feeds unavailable"])[:500]
+            job.locked_by = None
+            job.locked_at = None
+            db.commit()
+            return
+
         res = orchestrator.run_workflow(
             db=db,
             workspace_id=job.workspace_id,
@@ -297,6 +324,26 @@ def ensure_daily_youtube_shorts_job(db: Session, workspace_id: str | None = None
     )
 
 
+def ensure_daily_animation_shorts_job(db: Session, workspace_id: str | None = None) -> ProductionJob | None:
+    """Guarantee at most one autonomous daily YouTube Animation Shorts research job per UTC date."""
+    from app.database.models import Workspace
+    ws_id = workspace_id
+    if not ws_id:
+        ws = db.query(Workspace).first()
+        if not ws:
+            return None
+        ws_id = ws.id
+    day_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return enqueue_job(
+        db=db,
+        workspace_id=ws_id,
+        job_type="youtube_animation_trend_research",
+        priority=4,
+        payload={"per_channel": 4, "schedule": "daily", "day_utc": day_key},
+        idempotency_key=f"daily_yt_animation:{ws_id}:{day_key}",
+    )
+
+
 class BackgroundScheduler:
     """Single-worker async loop suitable for low-RAM Windows laptops (concurrency=1)."""
 
@@ -311,6 +358,7 @@ class BackgroundScheduler:
                 logger.info("Recovered %d interrupted job(s) after restart.", recovered)
             try:
                 ensure_daily_youtube_shorts_job(db)
+                ensure_daily_animation_shorts_job(db)
             except Exception as exc:
                 logger.warning("Daily YouTube Shorts schedule check skipped: %s", exc)
         self._stop.clear()

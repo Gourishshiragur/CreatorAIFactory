@@ -57,6 +57,7 @@ storage/benchmarks/*
 storage/worker_registry.json
 storage/youtube_shorts_history.json
 storage/latest_youtube_shorts_report.json
+storage/latest_animation_shorts_report.json
 storage/external_tests/*
 storage/archive/*
 storage/models/*

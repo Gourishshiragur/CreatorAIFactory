@@ -156,6 +156,8 @@ export function OverviewView({ overview, onNavigate, onRefresh }: { overview: Ov
 export function DiscoveryView({ categories, languages, onPromoted }: { categories: CategoryInfo[]; languages: any[]; onPromoted: () => void }) {
   const [ideas, setIdeas] = useState<any[]>([]);
   const [shortsData, setShortsData] = useState<any>(null);
+  const [dailyReport, setDailyReport] = useState<any>(null);
+  const [animBusy, setAnimBusy] = useState(false);
   const [shortsBusy, setShortsBusy] = useState(false);
   const [query, setQuery] = useState('artificial intelligence OR data engineering');
   const [language, setLanguage] = useState('hi');
@@ -164,11 +166,58 @@ export function DiscoveryView({ categories, languages, onPromoted }: { categorie
   const [msg, setMsg] = useState('');
 
   const load = useCallback(async () => {
-    const [res, sr] = await Promise.all([api.trends(), api.latestShortsResearch().catch(() => null)]);
+    const [res, sr, dr] = await Promise.all([
+      api.trends(),
+      api.latestShortsResearch().catch(() => null),
+      api.dailyCreatorReport().catch(() => null),
+    ]);
     setIdeas(res.ideas || []);
     if (sr) setShortsData(sr);
+    if (dr) setDailyReport(dr);
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  const runAnimationScan = async () => {
+    setAnimBusy(true);
+    setMsg('');
+    try {
+      const out = await api.runAnimationResearch(4);
+      setMsg(`Animation Shorts scan complete: ${out.candidates_total} videos (${out.shorts_count} Shorts, ${out.emerging_count} emerging) across ${out.feeds_succeeded}/${out.feeds_total} feeds.`);
+      await load();
+    } catch (e: any) {
+      setMsg(`Error: ${e.message}`);
+    } finally {
+      setAnimBusy(false);
+    }
+  };
+
+  const runAnimResourceScan = async () => {
+    setAnimBusy(true);
+    setMsg('');
+    try {
+      const out = await api.discoverAnimationResources();
+      setMsg(`Discovered ${out.total_discovered} animation resources (${out.inserted} new, ${out.updated} updated). Blind GPU downloads blocked.`);
+      await load();
+    } catch (e: any) {
+      setMsg(`Error: ${e.message}`);
+    } finally {
+      setAnimBusy(false);
+    }
+  };
+
+  const runProduceShort = async () => {
+    setAnimBusy(true);
+    setMsg('Producing original 9:16 Hindi animated Short (voices + lip-sync + camera parallax + rain + QA)...');
+    try {
+      const out = await api.produceAnimatedShort(true);
+      setMsg(`Animated Short ready! ${out.ffprobe?.duration_sec}s · ${out.ffprobe?.width}×${out.ffprobe?.height} · motion=${out.temporal_motion?.motion_score} · QA ${out.qa_score}.`);
+      await load();
+    } catch (e: any) {
+      setMsg(`Error: ${e.message}`);
+    } finally {
+      setAnimBusy(false);
+    }
+  };
 
   const runShorts = async () => {
     setShortsBusy(true);
@@ -238,12 +287,109 @@ export function DiscoveryView({ categories, languages, onPromoted }: { categorie
           </label>
         </div>
         <div className="row mt" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <button className="btn primary" onClick={runShorts} disabled={shortsBusy}>{shortsBusy ? 'Scanning YouTube Shorts...' : 'Scan YouTube Shorts (8 Categories)'}</button>
+          <button className="btn primary" onClick={runAnimationScan} disabled={animBusy}>{animBusy ? 'Working...' : 'Scan Animation Shorts (6 Formats)'}</button>
+          <button className="btn" onClick={runAnimResourceScan} disabled={animBusy}>Discover Animation Tools (8 Domains)</button>
+          <button className="btn primary" onClick={runProduceShort} disabled={animBusy}>Produce Animated Short (9:16 Proof)</button>
+          <button className="btn" onClick={runShorts} disabled={shortsBusy}>{shortsBusy ? 'Scanning YouTube Shorts...' : 'Scan YouTube Shorts (8 Categories)'}</button>
           <button className="btn" onClick={scheduleDailyShorts} disabled={shortsBusy}>Schedule Daily Shorts Job</button>
           <button className="btn" onClick={discover} disabled={busy}>{busy ? 'Querying Live APIs...' : 'Scan Live Trends'}</button>
           {msg && <span className="muted">{msg}</span>}
         </div>
       </div>
+
+      {dailyReport?.report && (
+        <div className="card mt" style={{ border: '1px solid rgba(52,211,153,0.35)' }}>
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <h3>Daily Autonomous Creator Report (₹0 Zero-Budget)</h3>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <span className="badge ok">A: {dailyReport.report.A_trending_animation_formats?.candidates_total || 0} Anim Videos</span>
+              <span className="badge info">D: {dailyReport.report.D_selected_engines?.discovered_resources_total || 0} Resources</span>
+              <span className="badge ok">F: {(dailyReport.report.F_finished_videos || []).length} Verified MP4s</span>
+              <span className="badge warn">G: {(dailyReport.report.G_failed_or_waiting_jobs || []).length} Failed/Waiting</span>
+            </div>
+          </div>
+
+          <div className="grid-2 mt">
+            <div>
+              <h4>A. Trending YouTube Animation Formats</h4>
+              <div className="table-wrap mt">
+                <table>
+                  <thead><tr><th>Format</th><th>Videos</th><th>Shorts</th><th>Emerging</th></tr></thead>
+                  <tbody>
+                    {Object.entries(dailyReport.report.A_trending_animation_formats?.formats_summary || {}).map(([fmt, info]: [string, any]) => (
+                      <tr key={fmt}>
+                        <td><strong>{fmt.replace(/_/g, ' ')}</strong></td>
+                        <td>{info.count}</td>
+                        <td>{info.shorts_count}</td>
+                        <td><span className="badge ok">{info.emerging_count}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <h4>H. Recommended Next Production</h4>
+              <div className="alert ok mt">
+                <strong>{dailyReport.report.H_recommended_next_production?.recommended_title}</strong>
+                <div className="muted mt" style={{ fontSize: 12 }}>
+                  Format: {dailyReport.report.H_recommended_next_production?.animation_format} · Engine: <code>{dailyReport.report.H_recommended_next_production?.recommended_engine}</code> · Cost: ₹0
+                </div>
+                <div className="muted mt" style={{ fontSize: 12 }}>{dailyReport.report.H_recommended_next_production?.reason}</div>
+              </div>
+              <h4 className="mt">D. Active Engines (Local + Free Cloud)</h4>
+              <div className="muted" style={{ fontSize: 12 }}>
+                {(dailyReport.report.D_selected_engines?.local_engines || []).map((e: any) => (
+                  <div key={e.id}>• <strong>{e.label}</strong> — {e.capabilities}</div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {(dailyReport.report.F_finished_videos || []).length > 0 && (
+            <div className="mt">
+              <h4>F. Finished Video Previews &amp; Verified MP4 Files</h4>
+              <div className="table-wrap mt">
+                <table>
+                  <thead><tr><th>Title</th><th>Role / Engine</th><th>Specs</th><th>QA</th><th>Preview</th></tr></thead>
+                  <tbody>
+                    {(dailyReport.report.F_finished_videos || []).slice(0, 6).map((v: any) => (
+                      <tr key={v.asset_id}>
+                        <td><strong>{v.title}</strong></td>
+                        <td className="muted" style={{ fontSize: 11 }}>{v.asset_role} · {v.provider}</td>
+                        <td className="muted" style={{ fontSize: 11 }}>{v.duration_sec}s · {v.width}×{v.height} · {v.size_mb} MB</td>
+                        <td>{v.qa_score !== null ? <span className={`badge ${v.qa_passed ? 'ok' : 'warn'}`}>{v.qa_score}</span> : '—'}</td>
+                        <td>{v.video_url ? <a className="btn sm" href={v.video_url} target="_blank" rel="noreferrer"><Play size={11} /> Play MP4</a> : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {(dailyReport.report.G_failed_or_waiting_jobs || []).length > 0 && (
+            <div className="mt">
+              <h4>G. Failed / Quota-Waiting Jobs (Actual Reasons)</h4>
+              <div className="table-wrap mt">
+                <table>
+                  <thead><tr><th>Job</th><th>Status</th><th>Actual Reason</th></tr></thead>
+                  <tbody>
+                    {(dailyReport.report.G_failed_or_waiting_jobs || []).slice(0, 6).map((j: any) => (
+                      <tr key={j.id}>
+                        <td className="muted" style={{ fontSize: 11 }}>{j.job_type} ({j.id.slice(0, 8)})</td>
+                        <td><span className={`badge ${statusBadge(j.status)}`}>{j.status}</span></td>
+                        <td className="muted" style={{ fontSize: 11 }}>{j.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {shortsData?.report && (
         <div className="card mt" style={{ border: '1px solid rgba(56,189,248,0.32)' }}>

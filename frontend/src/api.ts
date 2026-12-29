@@ -203,6 +203,12 @@ export const api = {
   runShortsResearch: (perChannel = 5) => req<any>('/trends/shorts-research', { method: 'POST', body: JSON.stringify({ per_channel: perChannel }) }),
   latestShortsResearch: () => req<any>('/trends/shorts-latest'),
   scheduleDailyShortsResearch: () => req<any>('/trends/shorts-schedule-daily', { method: 'POST' }),
+  runAnimationResearch: (perChannel = 4) => req<any>('/trends/animation-research', { method: 'POST', body: JSON.stringify({ per_channel: perChannel }) }),
+  latestAnimationResearch: () => req<any>('/trends/animation-latest'),
+  scheduleDailyAnimationResearch: () => req<any>('/trends/animation-schedule-daily', { method: 'POST' }),
+  discoverAnimationResources: () => req<any>('/discovery/animation-resources', { method: 'POST' }),
+  dailyCreatorReport: () => req<any>('/reports/daily-creator'),
+  produceAnimatedShort: (useGeminiFirst = true) => req<any>('/animation/produce-short', { method: 'POST', body: JSON.stringify({ use_gemini_first: useGeminiFirst }) }),
 
   musicIntel: () => req<any>('/music-intelligence'),
   scanMusicIntel: (body: any) => req<any>('/music-intelligence/scan', { method: 'POST', body: JSON.stringify(body) }),
