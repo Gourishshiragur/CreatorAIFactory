@@ -79,7 +79,10 @@ def test_gemini_tts_mocked_pcm16_wav_conversion(tmp_path: Path):
     sent_json = mock_client.post.call_args.kwargs["json"]
     assert sent_json["generationConfig"]["responseModalities"] == ["AUDIO"]
     assert sent_json["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] == "Charon"
-    assert "never theatrical or comedic" in sent_json["contents"][0]["parts"][0]["text"] or "serious, never comedic" in sent_json["contents"][0]["parts"][0]["text"]
+    # Ensure NO inline English stage direction is leaked into spoken text!
+    assert "Speak " not in sent_json["contents"][0]["parts"][0]["text"]
+    assert "systemInstruction" not in sent_json
+    assert "आधी रात का वक्त था।" in sent_json["contents"][0]["parts"][0]["text"]
 
 
 def test_gemini_tts_429_quota_handling(tmp_path: Path):

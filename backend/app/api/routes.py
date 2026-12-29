@@ -2400,6 +2400,100 @@ def film_studio_direct_endpoint(body: dict[str, Any], db: Session = Depends(get_
     return res
 
 
+@router.post("/external/discover")
+def external_discover_endpoint(db: Session = Depends(get_db)):
+    """Live GitHub + Hugging Face Spaces discovery persisted into DiscoveredResource across 7 honest buckets."""
+    from app.services.external_provider_runner import discover_and_persist_external_resources
+    return discover_and_persist_external_resources(db)
+
+
+@router.post("/external/probe-space")
+def external_probe_space_endpoint(body: dict[str, Any]):
+    from app.services.external_provider_runner import probe_gradio_space_api
+    sid = str(body.get("space_id") or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="space_id is required.")
+    return probe_gradio_space_api(sid)
+
+
+@router.post("/external/run-space")
+def external_run_space_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    """Execute a permitted generation call on a free public Gradio Space & FFprobe-verify retrieved output."""
+    from app.services.external_provider_runner import run_gradio_generation_and_verify
+    sid = str(body.get("space_id") or "").strip()
+    api_name = str(body.get("api_name") or "/predict").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="space_id is required.")
+    res = run_gradio_generation_and_verify(
+        space_id=sid,
+        api_name=api_name,
+        args=tuple(body.get("args") or []),
+        kwargs=body.get("kwargs") if isinstance(body.get("kwargs"), dict) else None,
+        expected_media=str(body.get("expected_media") or "audio"),
+        db=db,
+        output_name=str(body.get("output_name") or ""),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "External Space call failed."))
+    return res
+
+
+@router.post("/reference/analyze-url")
+def reference_analyze_url_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.reference_studio import analyze_reference_url, build_original_blueprint
+    url = str(body.get("url") or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="url is required.")
+    analysis = analyze_reference_url(url)
+    blueprint = (
+        build_original_blueprint(
+            analysis,
+            original_topic=str(body.get("original_topic") or ""),
+            reference_style=str(body.get("reference_style") or "photorealistic"),
+            needs_singing=bool(body.get("needs_singing", False)),
+            db=db,
+        )
+        if analysis.get("ok")
+        else None
+    )
+    return {"ok": bool(analysis.get("ok")), "analysis": analysis, "blueprint": blueprint}
+
+
+@router.post("/reference/analyze-upload")
+def reference_analyze_upload_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.reference_studio import analyze_reference_image, analyze_uploaded_mp4, build_original_blueprint
+    fpath = str(body.get("file_path") or "").strip()
+    if not fpath:
+        raise HTTPException(status_code=400, detail="file_path is required.")
+    p = Path(fpath)
+    is_img = p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")
+    analysis = analyze_reference_image(p) if is_img else analyze_uploaded_mp4(p)
+    if not analysis.get("ok"):
+        raise HTTPException(status_code=400, detail=analysis.get("error", "Reference analysis failed."))
+    bp = build_original_blueprint(
+        analysis,
+        original_topic=str(body.get("original_topic") or ""),
+        reference_style=str(body.get("reference_style") or "photorealistic"),
+        needs_singing=bool(body.get("needs_singing", False)),
+        db=db,
+    )
+    return {"ok": True, "analysis": analysis, "blueprint": bp}
+
+
+@router.post("/reference/match-engine")
+def reference_match_engine_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.reference_studio import match_generation_engine
+    return {
+        "ok": True,
+        **match_generation_engine(
+            reference_style=str(body.get("reference_style") or "photorealistic"),
+            needs_hindi_voice=bool(body.get("needs_hindi_voice", True)),
+            needs_singing=bool(body.get("needs_singing", False)),
+            db=db,
+        ),
+    }
+
+
 @router.post("/audio/mix-four-bus")
 def mix_four_bus_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
     from app.services.production_script import check_audio_quality

@@ -222,4 +222,13 @@ export const api = {
   directFilm: (body: { prompt: string; title?: string; project_id?: string; enable_network_research?: boolean; allow_local_fallback?: boolean }) =>
     req<any>('/film-studio/direct', { method: 'POST', body: JSON.stringify(body) }),
   antigravityStatus: () => req<any>('/film-studio/antigravity-status'),
+  discoverExternalResources: () => req<any>('/external/discover', { method: 'POST' }),
+  probeGradioSpace: (spaceId: string) => req<any>('/external/probe-space', { method: 'POST', body: JSON.stringify({ space_id: spaceId }) }),
+  runGradioSpace: (body: any) => req<any>('/external/run-space', { method: 'POST', body: JSON.stringify(body) }),
+  analyzeReferenceUrl: (body: { url: string; original_topic?: string; reference_style?: string; needs_singing?: boolean }) =>
+    req<any>('/reference/analyze-url', { method: 'POST', body: JSON.stringify(body) }),
+  analyzeReferenceUpload: (body: { file_path: string; original_topic?: string; reference_style?: string; needs_singing?: boolean }) =>
+    req<any>('/reference/analyze-upload', { method: 'POST', body: JSON.stringify(body) }),
+  matchGenerationEngine: (body: { reference_style?: string; needs_hindi_voice?: boolean; needs_singing?: boolean }) =>
+    req<any>('/reference/match-engine', { method: 'POST', body: JSON.stringify(body) }),
 };

@@ -750,10 +750,10 @@ class AudioEngine:
             if voice_role in ("narrator", "narrator_baritone", "whisper", "supernatural")
             else f"Speak naturally as the {voice_role} character in a serious cinema short film, genuine human emotion, natural breathing pauses, crisp pronunciation, never comedic"
         )
-        prompt = f"{direction}: {paced_text}"
-
+        # Send pure spoken text only (gemini-3.8-* rejects systemInstruction and reads inline English directions aloud!)
+        # Expressive delivery comes cleanly from prebuilt voiceName + punctuation rhythm pauses.
         payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
+            "contents": [{"parts": [{"text": paced_text}]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {

@@ -55,6 +55,7 @@ storage/cache/*
 storage/research_cache/*
 storage/benchmarks/*
 storage/worker_registry.json
+storage/external_tests/*
 storage/archive/*
 storage/models/*
 !storage/models/.gitkeep

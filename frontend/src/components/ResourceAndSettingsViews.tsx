@@ -13,6 +13,10 @@ export function ResourceManagerView() {
   const [computeMatrix, setComputeMatrix] = useState<any>(null);
   const [filmModels, setFilmModels] = useState<any>(null);
   const [ownerCtrl, setOwnerCtrl] = useState<any>(null);
+  const [extDisc, setExtDisc] = useState<any>(null);
+  const [refUrl, setRefUrl] = useState('');
+  const [refStyle, setRefStyle] = useState('photorealistic');
+  const [refResult, setRefResult] = useState<any>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -354,6 +358,67 @@ export function ResourceManagerView() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {filmModels?.models && (
+        <div className="card mt" style={{ border: '1px solid rgba(52,211,153,0.3)' }}>
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <h3>AI Resource Center &amp; Reference Studio (Internet-Connected, ₹0)</h3>
+            <button className="btn sm primary" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try {
+                const d = await api.discoverExternalResources();
+                setExtDisc(d);
+                setMsg(`Discovered ${d.total_discovered} live external resources across GitHub & HF Spaces (${d.inserted} new, ${d.updated} updated).`);
+              } catch (e: any) { setMsg(e?.message || 'Discovery failed.'); } finally { setBusy(false); }
+            }}>Discover External AI (GitHub + HF)</button>
+          </div>
+          {extDisc?.by_bucket && (
+            <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {Object.entries(extDisc.by_bucket).map(([b, c]: [string, any]) => (
+                <span key={b} className={`badge ${b === 'FREE_AND_USABLE_NOW' ? 'ok' : (b === 'REQUIRES_PAID_API' ? 'danger' : 'info')}`}>
+                  {b}: {c}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="row mt" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: 240 }}
+              placeholder="Paste YouTube / Instagram Reel URL or local MP4 path for Reference Blueprint..."
+              value={refUrl}
+              onChange={(e) => setRefUrl(e.target.value)}
+            />
+            <select className="select" value={refStyle} onChange={(e) => setRefStyle(e.target.value)}>
+              <option value="photorealistic">Photorealistic</option>
+              <option value="3d">3D Animation</option>
+              <option value="2d">2D / Anime</option>
+              <option value="claymation">Claymation</option>
+            </select>
+            <button className="btn sm" disabled={busy || !refUrl.trim()} onClick={async () => {
+              setBusy(true);
+              try {
+                const q = refUrl.trim();
+                const isUrl = q.startsWith('http://') || q.startsWith('https://');
+                const out = isUrl
+                  ? await api.analyzeReferenceUrl({ url: q, reference_style: refStyle })
+                  : await api.analyzeReferenceUpload({ file_path: q, reference_style: refStyle });
+                setRefResult(out);
+                setMsg(out.ok ? 'Reference analyzed & 15-point original blueprint generated.' : (out.analysis?.error || 'Reference unavailable.'));
+              } catch (e: any) { setMsg(e?.message || 'Reference analysis failed.'); } finally { setBusy(false); }
+            }}>Analyze Reference</button>
+          </div>
+          {refResult?.blueprint?.engine_matching && (
+            <div className="mt" style={{ fontSize: 12, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="badge ok">Visual Engine: {refResult.blueprint.engine_matching.selected_visual_engine?.name || 'Queued'}</span>
+                <span className="badge info">Voice Engine: {refResult.blueprint.engine_matching.selected_voice_engine?.name || 'Queued'}</span>
+              </div>
+              <div className="muted mt" style={{ fontSize: 11 }}>{refResult.blueprint.originality_policy}</div>
+            </div>
+          )}
         </div>
       )}
 
