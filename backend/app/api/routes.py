@@ -2265,6 +2265,115 @@ def return_external_asset_endpoint(body: dict[str, Any], db: Session = Depends(g
     return res
 
 
+@router.get("/owner-control/summary")
+def owner_control_summary_endpoint(db: Session = Depends(get_db)):
+    from app.services.autonomous_review_agent import get_owner_control_summary
+    return get_owner_control_summary(db)
+
+
+@router.post("/review/policy-check")
+def review_policy_check_endpoint(body: dict[str, Any]):
+    from app.services.autonomous_review_agent import classify_action_risk
+    return {
+        "ok": True,
+        **classify_action_risk(
+            action_type=str(body.get("action_type") or ""),
+            details=body.get("details") if isinstance(body.get("details"), dict) else None,
+            publishing_auto_authorized=bool(body.get("publishing_auto_authorized", False)),
+        ),
+    }
+
+
+@router.post("/review/development")
+def review_development_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.autonomous_review_agent import review_development_task
+    _, ws = _default_workspace(db)
+    res = review_development_task(
+        db=db,
+        workspace_id=ws.id,
+        task_title=str(body.get("task_title") or "Untitled Dev Task"),
+        author_agent=str(body.get("author_agent") or "developer_agent"),
+        git_diff_text=str(body.get("git_diff_text") or ""),
+        test_exit_code=int(body.get("test_exit_code", 0)),
+        test_output=str(body.get("test_output") or ""),
+        attempt_number=int(body.get("attempt_number") or 1),
+        max_retries=int(body.get("max_retries") or 3),
+        api_contract_ok=bool(body.get("api_contract_ok", True)),
+        migration_safe=bool(body.get("migration_safe", True)),
+    )
+    return {"ok": True, **res}
+
+
+@router.post("/review/content/{project_id}")
+def review_content_endpoint(project_id: str, body: dict[str, Any] | None = None, db: Session = Depends(get_db)):
+    from app.services.autonomous_review_agent import review_content_video
+    payload = body or {}
+    res = review_content_video(
+        db=db,
+        project_id=project_id,
+        video_path=str(payload.get("video_path") or "") or None,
+        author_agent=str(payload.get("author_agent") or "production_pipeline"),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Project not found."))
+    return res
+
+
+@router.get("/workers/status")
+def workers_status_endpoint():
+    from app.services.worker_protocol import list_workers_status
+    return {"ok": True, **list_workers_status()}
+
+
+@router.post("/workers/heartbeat")
+def worker_heartbeat_endpoint(body: dict[str, Any]):
+    from app.services.worker_protocol import record_worker_heartbeat
+    wid = str(body.get("worker_id") or "").strip()
+    if not wid:
+        raise HTTPException(status_code=400, detail="worker_id is required.")
+    return {
+        "ok": True,
+        "worker": record_worker_heartbeat(
+            worker_id=wid,
+            worker_kind=str(body.get("worker_kind") or "local"),
+            capabilities=body.get("capabilities") if isinstance(body.get("capabilities"), list) else [],
+            status=str(body.get("status") or "online"),
+            host_note=str(body.get("host_note") or ""),
+        ),
+    }
+
+
+@router.post("/workers/{worker_id}/offline")
+def worker_offline_endpoint(worker_id: str):
+    from app.services.worker_protocol import set_worker_offline
+    return set_worker_offline(worker_id)
+
+
+@router.post("/workers/claim")
+def worker_claim_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.worker_protocol import claim_next_eligible_job
+    wid = str(body.get("worker_id") or "").strip()
+    if not wid:
+        raise HTTPException(status_code=400, detail="worker_id is required.")
+    return claim_next_eligible_job(db, worker_id=wid, worker_kind=str(body.get("worker_kind") or "local"))
+
+
+@router.post("/workers/jobs/{job_id}/complete")
+def worker_complete_job_endpoint(job_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.worker_protocol import complete_worker_job
+    wid = str(body.get("worker_id") or "unknown").strip()
+    res = complete_worker_job(
+        db=db,
+        job_id=job_id,
+        worker_id=wid,
+        result=body.get("result") if isinstance(body.get("result"), dict) else None,
+        error=str(body.get("error") or ""),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Job not found."))
+    return res
+
+
 @router.post("/audio/mix-four-bus")
 def mix_four_bus_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
     from app.services.production_script import check_audio_quality

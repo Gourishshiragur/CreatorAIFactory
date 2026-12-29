@@ -12,13 +12,14 @@ export function ResourceManagerView() {
   const [adaptive, setAdaptive] = useState<any>(null);
   const [computeMatrix, setComputeMatrix] = useState<any>(null);
   const [filmModels, setFilmModels] = useState<any>(null);
+  const [ownerCtrl, setOwnerCtrl] = useState<any>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (refresh = false) => {
     setBusy(true);
     try {
-      const [r, t, tr, hb, hs, ad, cm, fm] = await Promise.all([
+      const [r, t, tr, hb, hs, ad, cm, fm, oc] = await Promise.all([
         api.resources(),
         api.animationStatus(refresh),
         api.tools(),
@@ -27,6 +28,7 @@ export function ResourceManagerView() {
         api.adaptiveDecision({ job_type: 'full_production', animation_mode: 'auto_best_quality', duration_sec: 120, live_probe: refresh }).catch(() => null),
         api.hybridComputeMatrix(refresh).catch(() => null),
         api.filmmakingModels().catch(() => null),
+        api.ownerControlSummary().catch(() => null),
       ]);
       setRes(r);
       setTools(t);
@@ -36,6 +38,7 @@ export function ResourceManagerView() {
       if (ad) setAdaptive(ad);
       if (cm) setComputeMatrix(cm);
       if (fm) setFilmModels(fm);
+      if (oc) setOwnerCtrl(oc);
     } catch (e: any) {
       setMsg(e?.message || 'Unable to load hardware & tool diagnostics.');
     } finally {
@@ -253,6 +256,56 @@ export function ResourceManagerView() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {ownerCtrl && (
+        <div className="card mt" style={{ border: '1px solid rgba(56,189,248,0.3)' }}>
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <h3>Owner Control Centre &amp; Independent Review Agent</h3>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <span className={`badge ${ownerCtrl.workers?.local_worker_online ? 'ok' : 'warn'}`}>
+                Local Worker: {ownerCtrl.workers?.local_worker_online ? 'ONLINE' : 'OFFLINE'}
+              </span>
+              <span className={`badge ${ownerCtrl.workers?.cloud_or_external_online ? 'ok' : 'warn'}`}>
+                Cloud/External: {ownerCtrl.workers?.cloud_or_external_online ? 'ONLINE' : 'STANDBY'}
+              </span>
+            </div>
+          </div>
+          <div className="grid-4 mt">
+            <div className="card" style={{ background: 'var(--surface-2)' }}><div className="kpi-lbl">Running Agents</div><div className="kpi-val">{ownerCtrl.counts?.running_autonomous_agents ?? 0}</div></div>
+            <div className="card" style={{ background: 'var(--surface-2)' }}><div className="kpi-lbl">Auto-Approved / Passed</div><div className="kpi-val">{ownerCtrl.counts?.tasks_auto_approved_passed ?? 0}</div></div>
+            <div className="card" style={{ background: 'var(--surface-2)' }}><div className="kpi-lbl">Rejected / Escalated</div><div className="kpi-val">{(ownerCtrl.counts?.tasks_rejected_by_review ?? 0) + (ownerCtrl.counts?.tasks_escalated_for_correction ?? 0)}</div></div>
+            <div className="card" style={{ background: 'var(--surface-2)' }}><div className="kpi-lbl">Needs Owner Approval</div><div className="kpi-val">{ownerCtrl.counts?.tasks_requiring_owner_approval ?? 0}</div></div>
+          </div>
+          {(ownerCtrl.workers?.cloud_hosting_matrix || []).length > 0 && (
+            <div className="table-wrap mt">
+              <table>
+                <thead><tr><th>Cloud Layer</th><th>Free Provider</th><th>Card?</th><th>Limits / Sleep</th><th>Verdict</th></tr></thead>
+                <tbody>
+                  {ownerCtrl.workers.cloud_hosting_matrix.map((h: any, idx: number) => (
+                    <tr key={idx}>
+                      <td className="muted" style={{ fontSize: 11 }}>{h.layer}</td>
+                      <td><strong>{h.provider}</strong></td>
+                      <td>{h.card_required ? <span className="badge danger">Required</span> : <span className="badge ok">No</span>}</td>
+                      <td className="muted" style={{ fontSize: 11 }}>{h.limits}</td>
+                      <td><span className={`badge ${h.card_required ? 'danger' : 'ok'}`}>{h.verdict}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {(ownerCtrl.recent_reviews || []).length > 0 && (
+            <div className="mt" style={{ fontSize: 12 }}>
+              <strong>Recent Independent Reviews:</strong>{' '}
+              {ownerCtrl.recent_reviews.slice(0, 5).map((r: any) => (
+                <span key={r.id} className={`badge ${r.verdict === 'PASS' ? 'ok' : 'danger'}`} style={{ marginLeft: 6 }}>
+                  {r.task_kind}:{r.verdict}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

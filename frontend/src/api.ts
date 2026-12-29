@@ -214,4 +214,9 @@ export const api = {
   resumeWaitingJobs: () => req<any>('/jobs/resume-waiting', { method: 'POST' }),
   enqueueHybridJob: (body: any) => req<any>('/jobs/enqueue-hybrid', { method: 'POST', body: JSON.stringify(body) }),
   returnExternalAsset: (body: any) => req<any>('/assets/return-external', { method: 'POST', body: JSON.stringify(body) }),
+  ownerControlSummary: () => req<any>('/owner-control/summary'),
+  policyCheck: (body: any) => req<any>('/review/policy-check', { method: 'POST', body: JSON.stringify(body) }),
+  reviewDevelopment: (body: any) => req<any>('/review/development', { method: 'POST', body: JSON.stringify(body) }),
+  reviewContent: (projectId: string, body: any = {}) => req<any>(`/review/content/${projectId}`, { method: 'POST', body: JSON.stringify(body) }),
+  workersStatus: () => req<any>('/workers/status'),
 };
