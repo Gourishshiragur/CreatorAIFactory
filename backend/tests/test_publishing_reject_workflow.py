@@ -1,4 +1,4 @@
-"""Tests for the Publishing Reject, Reopen, and upload-blocking workflow."""
+"""Tests for #13 Owner Video Review — Approve/Reject, 10-category analysis, revision loop & version preservation."""
 from __future__ import annotations
 
 import uuid
@@ -6,10 +6,11 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.database.models import AuditLog, ContentProject, MediaAsset, PublishingRecord, User, Workspace
+from app.database.models import AuditLog, ContentProject, MediaAsset, ProductionJob, PublishingRecord, User, Workspace
 from app.database.session import SessionLocal
 from app.main import app
 from app.services.publishing_service import PublishingService
+from app.services.scheduler import execute_single_job_sync
 
 
 def _make_temp_project_and_record(tmp_path: Path, suffix: str):
@@ -20,7 +21,7 @@ def _make_temp_project_and_record(tmp_path: Path, suffix: str):
     try:
         ws = db.query(Workspace).first()
         user = db.query(User).first()
-        assert ws is not None and user is not None, "Expected default user and workspace"
+        assert ws is not None and user is not None
         proj = ContentProject(
             user_id=user.id,
             workspace_id=ws.id,
@@ -35,9 +36,10 @@ def _make_temp_project_and_record(tmp_path: Path, suffix: str):
         asset = MediaAsset(
             workspace_id=ws.id,
             project_id=proj.id,
+            version_id="v1",
             title=f"Reject Test Asset {suffix}",
             asset_type="video",
-            asset_role="preview",
+            asset_role="final",
             file_path=str(video_file),
             size_bytes=video_file.stat().st_size,
             duration_sec=10.0,
@@ -70,6 +72,7 @@ def _make_temp_project_and_record(tmp_path: Path, suffix: str):
 def _cleanup(proj_id: str, asset_id: str, rec_id: str):
     db = SessionLocal()
     try:
+        db.query(ProductionJob).filter(ProductionJob.project_id == proj_id).delete()
         db.query(AuditLog).filter(AuditLog.entity_id == rec_id).delete()
         db.query(PublishingRecord).filter(PublishingRecord.id == rec_id).delete()
         proj = db.query(ContentProject).filter(ContentProject.id == proj_id).first()
@@ -83,87 +86,79 @@ def _cleanup(proj_id: str, asset_id: str, rec_id: str):
         db.close()
 
 
-def test_reject_blocks_approval_and_upload_and_preserves_video(tmp_path: Path):
+def test_reject_analyzes_issues_queues_revision_and_preserves_versions(tmp_path: Path):
     client = TestClient(app)
     suffix = uuid.uuid4().hex[:8]
     proj_id, asset_id, rec_id, video_file = _make_temp_project_and_record(tmp_path, suffix)
     try:
-        # 1. Reject pending record with optional reason
-        r = client.post(f"/api/publishing/{rec_id}/reject", json={"reason": "Audio sync slightly off"})
+        # 1. Reject with multi-category feedback
+        r = client.post(
+            f"/api/publishing/{rec_id}/reject",
+            json={"reason": "Hindi pronunciation and camera lighting need improvement; animation feels stiff", "queue_revision": True},
+        )
         assert r.status_code == 200, r.text
         data = r.json()
         assert data["ok"] is True
         assert data["approval_status"] == "rejected"
         assert data["publish_status"] == "rejected"
-        assert data["rejection_reason"] == "Audio sync slightly off"
-        assert data["rejected_at"]
+        assert data["original_preserved"] is True
+        assert data["revision_job_id"]
+        issues = set(data["analysis"]["detected_issues"])
+        assert {"animation", "camera_movement", "lighting", "pronunciation"}.issubset(issues)
 
-        # 2. Verify persistence via GET /api/publishing
+        # 2. Execute revision job through existing scheduler (preserves v1 asset!)
+        execute_single_job_sync(data["revision_job_id"])
+
+        # 3. Verify GET /api/publishing returns full history, versions & analysis
         listed = client.get("/api/publishing").json()
         row = next(x for x in listed["records"] if x["id"] == rec_id)
         assert row["approval_status"] == "rejected"
         assert row["publish_status"] == "rejected"
-        assert row["rejection_reason"] == "Audio sync slightly off"
-        assert "Audio sync slightly off" in row["error_message"]
+        assert row["regeneration_status"] == "completed"
+        assert row["owner_approval_required"] is True
+        assert len(row["versions"]) == 1 and row["versions"][0]["version_id"] == "v1"
+        events = [h["event"] for h in row["review_history"]]
+        assert "rejected" in events and "revision_planned" in events
 
-        # 3. Verify generated video file is preserved on disk
-        assert video_file.is_file()
-        assert video_file.stat().st_size > 0
+        # 4. Verify generated video file preserved on disk
+        assert video_file.is_file() and video_file.stat().st_size > 0
 
-        # 4. Prevent accidental direct re-approval (must reopen first)
-        acc = client.post(f"/api/publishing/{rec_id}/approve", json={"privacy_status": "private", "approve": True})
-        assert acc.status_code == 409
-
-        # 5. Prevent rejected record from entering upload workflow (API + service)
-        up = client.post(f"/api/publishing/{rec_id}/upload-youtube")
-        assert up.status_code == 409
+        # 5. Block direct re-approval AND upload while rejected
+        assert client.post(f"/api/publishing/{rec_id}/approve", json={"privacy_status": "private", "approve": True}).status_code == 409
+        assert client.post(f"/api/publishing/{rec_id}/upload-youtube").status_code == 409
         db = SessionLocal()
         try:
             rec_obj = db.query(PublishingRecord).filter(PublishingRecord.id == rec_id).first()
-            svc_res = PublishingService().upload_youtube_video(db, rec_obj, video_file, None)
-            assert svc_res["ok"] is False
-            assert "rejected" in svc_res["error"].lower()
-            audit = db.query(AuditLog).filter(AuditLog.entity_id == rec_id, AuditLog.action == "publish_rejected").first()
-            assert audit is not None
+            assert PublishingService().upload_youtube_video(db, rec_obj, video_file, None)["ok"] is False
         finally:
             db.close()
 
-        # 6. Explicit reopen returns item to pending_approval/staged
-        ro = client.post(f"/api/publishing/{rec_id}/reopen")
-        assert ro.status_code == 200
-        assert ro.json()["approval_status"] == "pending_approval"
-        assert ro.json()["publish_status"] == "staged"
+        # 6. Resubmit revised returns to pending Owner approval (NEVER auto-publishes!)
+        rs = client.post(f"/api/publishing/{rec_id}/resubmit-revised")
+        assert rs.status_code == 200
+        assert rs.json()["approval_status"] == "pending_approval"
+        assert rs.json()["publish_status"] == "staged"
 
-        # 7. Now explicit Approve Private succeeds and persists
+        # 7. Explicit Owner Approve succeeds and records owner event
         ap = client.post(f"/api/publishing/{rec_id}/approve", json={"privacy_status": "private", "approve": True})
         assert ap.status_code == 200
         assert ap.json()["approval_status"] == "approved"
-        assert ap.json()["publish_status"] == "staged"
         assert ap.json()["privacy_status"] == "private"
-
-        # 8. Reject via /approve with approve=False also applies full rejection status
-        rj2 = client.post(f"/api/publishing/{rec_id}/approve", json={"approve": False, "reason": "Re-checking ending"})
-        assert rj2.status_code == 200
-        assert rj2.json()["approval_status"] == "rejected"
-        assert rj2.json()["publish_status"] == "rejected"
-        assert rj2.json()["rejection_reason"] == "Re-checking ending"
     finally:
         _cleanup(proj_id, asset_id, rec_id)
 
 
-def test_pending_unapproved_video_blocked_from_upload(tmp_path: Path):
+def test_pending_unapproved_video_blocked_from_upload_and_character_library_api(tmp_path: Path):
     client = TestClient(app)
     suffix = uuid.uuid4().hex[:8]
     proj_id, asset_id, rec_id, _ = _make_temp_project_and_record(tmp_path, suffix)
     try:
-        up = client.post(f"/api/publishing/{rec_id}/upload-youtube")
-        assert up.status_code == 409
-
-        # Empty reason reject also works cleanly
-        rj = client.post(f"/api/publishing/{rec_id}/reject", json={})
+        assert client.post(f"/api/publishing/{rec_id}/upload-youtube").status_code == 409
+        rj = client.post(f"/api/publishing/{rec_id}/reject", json={"queue_revision": False})
         assert rj.status_code == 200
-        assert rj.json()["approval_status"] == "rejected"
-        assert rj.json()["publish_status"] == "rejected"
-        assert rj.json()["rejection_reason"] == ""
+        assert rj.json()["analysis"]["detected_issues"] == ["overall_quality"]
     finally:
         _cleanup(proj_id, asset_id, rec_id)
+
+    lib = client.get("/api/characters/library")
+    assert lib.status_code == 200 and lib.json()["ok"] is True

@@ -207,6 +207,47 @@ def execute_single_job_sync(job_id: str) -> None:
             db.commit()
             return
 
+        # Fast direct path for owner rejection -> analysis -> revision workflow (preserves originals!)
+        if job.job_type == "owner_rejection_revision":
+            from app.database.models import PublishingRecord
+            payload = job.payload or {}
+            rec_id = str(payload.get("record_id") or "")
+            analysis = payload.get("analysis") or {}
+            reason = str(payload.get("rejection_reason") or "")
+            now_iso = datetime.now(timezone.utc).isoformat()
+            rec = db.query(PublishingRecord).filter(PublishingRecord.id == rec_id).first() if rec_id else None
+            if rec:
+                meta = dict(rec.platform_response) if isinstance(rec.platform_response, dict) else {}
+                hist = list(meta.get("review_history") or [])
+                hist.append({
+                    "event": "revision_planned",
+                    "actor": "production_orchestrator",
+                    "timestamp": now_iso,
+                    "revision_job_id": job.id,
+                    "detected_issues": analysis.get("detected_issues", []),
+                    "targeted_agents": analysis.get("targeted_agents", []),
+                    "revision_actions": analysis.get("revision_actions", []),
+                    "original_preserved": True,
+                })
+                meta["review_history"] = hist
+                rec.platform_response = meta
+            job.result = {
+                "record_id": rec_id,
+                "original_asset_preserved": str(payload.get("preserve_original_asset_id") or ""),
+                "detected_issues": analysis.get("detected_issues", []),
+                "targeted_agents": analysis.get("targeted_agents", []),
+                "revision_reason": reason,
+                "note": "Revision brief created & originals preserved; awaiting scene re-render with updated parameters before returning to Owner Review.",
+            }
+            job.status = "completed"
+            job.progress_pct = 100
+            job.current_stage = "revision_brief_ready"
+            job.completed_at = datetime.now(timezone.utc)
+            job.locked_by = None
+            job.locked_at = None
+            db.commit()
+            return
+
         # Fast direct path for daily autonomous YouTube Animation Shorts Research
         if job.job_type == "youtube_animation_trend_research":
             from app.services.trends_service import TrendDiscoveryService

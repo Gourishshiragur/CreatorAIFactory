@@ -269,6 +269,7 @@ class ApprovePublishIn(BaseModel):
 
 class RejectPublishIn(BaseModel):
     reason: str = ""
+    queue_revision: bool = True
 
 
 class WorkspacePatchIn(BaseModel):
@@ -2881,11 +2882,47 @@ def list_publishing(db: Session = Depends(get_db)):
             "file_exists": file_ok,
         }
 
-    def _rec_rejection_info(r: PublishingRecord) -> dict[str, str]:
-        rej = (r.platform_response or {}).get("rejection") if isinstance(r.platform_response, dict) else None
-        if isinstance(rej, dict):
-            return {"rejection_reason": str(rej.get("reason") or ""), "rejected_at": str(rej.get("rejected_at") or "")}
-        return {"rejection_reason": "", "rejected_at": ""}
+    def _rec_rejection_info(r: PublishingRecord) -> dict[str, Any]:
+        meta = r.platform_response if isinstance(r.platform_response, dict) else {}
+        rej = meta.get("rejection") if isinstance(meta.get("rejection"), dict) else {}
+        hist = meta.get("review_history") if isinstance(meta.get("review_history"), list) else []
+        rev_job_id = str(rej.get("revision_job_id") or "")
+        rev_job = db.query(ProductionJob).filter(ProductionJob.id == rev_job_id).first() if rev_job_id else None
+        p_assets = [
+            {
+                "asset_id": a.id,
+                "version_id": a.version_id or "v1",
+                "asset_role": a.asset_role or "preview",
+                "title": a.title,
+                "duration_sec": a.duration_sec,
+                "width": a.width,
+                "height": a.height,
+                "size_bytes": a.size_bytes,
+                "provider": a.provider,
+                "video_url": _media_url(a.file_path) if (a.file_path and Path(a.file_path).is_file()) else "",
+                "file_exists": bool(a.file_path and Path(a.file_path).is_file()),
+                "created_at": a.created_at.isoformat() if a.created_at else "",
+            }
+            for a in assets
+            if a.asset_type == "video" and a.project_id == r.project_id and a.asset_role != "archived"
+        ]
+        proj = proj_map.get(r.project_id)
+        qa = latest_qa_by_proj.get(r.project_id)
+        return {
+            "rejection_reason": str(rej.get("reason") or ""),
+            "rejected_at": str(rej.get("rejected_at") or ""),
+            "latest_rejection_analysis": rej.get("analysis") or {},
+            "revision_job_id": rev_job_id,
+            "regeneration_status": rev_job.status if rev_job else "none",
+            "regeneration_progress_pct": rev_job.progress_pct if rev_job else 0,
+            "regeneration_stage": rev_job.current_stage if rev_job else "",
+            "production_status": proj.status if proj else "unknown",
+            "qa_recommendation": ("recommend_approve" if (qa and qa.passed) else "needs_revision") if qa else "not_checked",
+            "qa_score": qa.overall_score if qa else None,
+            "owner_approval_required": True,
+            "review_history": hist,
+            "versions": p_assets,
+        }
 
     archived_video_count = sum(1 for a in assets if a.asset_type == "video" and a.asset_role == "archived")
     return {
@@ -2970,22 +3007,107 @@ def youtube_callback(code: str, db: Session = Depends(get_db)):
     return RedirectResponse(url="http://localhost:5173/?tab=publishing&connected=youtube")
 
 
-def _apply_publish_rejection(db: Session, ws_id: str, rec: PublishingRecord, reason: str) -> dict[str, Any]:
+def _analyze_rejection_reason(reason: str) -> dict[str, Any]:
+    """Classify an owner rejection reason across all 10 production quality dimensions."""
+    low = (reason or "").lower()
+    keyword_map = {
+        "animation": ("animat", "motion", "move", "walk", "stiff", "static", "slide", "jitter", "fps", "frozen", "robot"),
+        "character_design": ("character", "face", "eye", "hair", "skin", "cloth", "outfit", "hand", "proportion", "toddler", "cartoon", "consistency"),
+        "story": ("story", "script", "plot", "dialogue", "boring", "ending", "hook", "scene"),
+        "camera_movement": ("camera", "zoom", "pan", "dolly", "angle", "framing", "shot", "orbit", "close"),
+        "lighting": ("light", "dark", "bright", "shadow", "reflect", "fog", "rain", "glow", "color", "colour"),
+        "voice": ("voice", "tone", "emotion", "loud", "quiet", "volume", "narrat", "speech", "tts"),
+        "pronunciation": ("pronounc", "hindi", "accent", "word", "spell", "english", "leak", "lip"),
+        "music": ("music", "bgm", "song", "sing", "score", "sound", "sfx", "audio", "mix", "sync"),
+        "editing": ("edit", "cut", "transition", "pace", "pacing", "length", "duration", "short", "long", "caption", "subtitle"),
+    }
+    agent_map = {
+        "animation": "Animation Director",
+        "character_design": "Character Designer & Continuity Supervisor",
+        "story": "Screenwriter & Creative Director",
+        "camera_movement": "Cinematographer",
+        "lighting": "Lighting & Look-Dev Specialist",
+        "voice": "Voice Director",
+        "pronunciation": "Dialogue & Pronunciation QA",
+        "music": "Music Composer & Sound Designer",
+        "editing": "Film Editor",
+        "overall_quality": "Quality Assurance Director",
+    }
+    detected = [dim for dim, kws in keyword_map.items() if any(k in low for k in kws)]
+    if not detected:
+        detected = ["overall_quality"]
+    return {
+        "detected_issues": detected,
+        "targeted_agents": [agent_map[d] for d in detected],
+        "revision_actions": [
+            f"Review and revise {d.replace('_', ' ')} parameters/scenes while preserving original v1 assets."
+            for d in detected
+        ],
+        "needs_regeneration": True,
+        "owner_override_blocked": True,
+    }
+
+
+def _apply_publish_rejection(
+    db: Session,
+    ws_id: str,
+    rec: PublishingRecord,
+    reason: str,
+    queue_revision: bool = True,
+) -> dict[str, Any]:
     if rec.publish_status == "published":
         raise HTTPException(status_code=409, detail="Already published videos cannot be rejected in the queue.")
     now_iso = datetime.now(timezone.utc).isoformat()
     clean_reason = (reason or "").strip()[:500]
     prev_approval = rec.approval_status
     prev_publish = rec.publish_status
+    analysis = _analyze_rejection_reason(clean_reason)
+
+    # Queue real revision workflow job WITHOUT deleting original video or assets!
+    revision_job_id = ""
+    if queue_revision and rec.project_id:
+        from app.services.scheduler import enqueue_job
+        proj = db.query(ContentProject).filter(ContentProject.id == rec.project_id).first()
+        rev_job = enqueue_job(
+            db=db,
+            workspace_id=ws_id,
+            project_id=rec.project_id,
+            job_type="owner_rejection_revision",
+            priority=2,
+            payload={
+                "record_id": rec.id,
+                "title": rec.title,
+                "rejection_reason": clean_reason,
+                "analysis": analysis,
+                "preserve_original_asset_id": proj.final_video_asset_id if proj else "",
+                "requested_at": now_iso,
+            },
+        )
+        revision_job_id = rev_job.id
+        if proj:
+            proj.status = "needs_revision"
+
     rec.approval_status = "rejected"
     rec.publish_status = "rejected"
     rec.error_message = f"Rejected: {clean_reason}" if clean_reason else "Rejected by owner review."
     meta = dict(rec.platform_response) if isinstance(rec.platform_response, dict) else {}
+    hist = list(meta.get("review_history") or [])
+    hist.append({
+        "event": "rejected",
+        "actor": "owner",
+        "timestamp": now_iso,
+        "reason": clean_reason,
+        "analysis": analysis,
+        "revision_job_id": revision_job_id,
+    })
+    meta["review_history"] = hist
     meta["rejection"] = {
         "reason": clean_reason,
         "rejected_at": now_iso,
         "previous_approval_status": prev_approval,
         "previous_publish_status": prev_publish,
+        "analysis": analysis,
+        "revision_job_id": revision_job_id,
     }
     rec.platform_response = meta
     db.commit()
@@ -2996,7 +3118,7 @@ def _apply_publish_rejection(db: Session, ws_id: str, rec: PublishingRecord, rea
         "publish_rejected",
         "publishing_record",
         rec.id,
-        {"reason": clean_reason, "rejected_at": now_iso, "previous_approval_status": prev_approval, "previous_publish_status": prev_publish},
+        {"reason": clean_reason, "rejected_at": now_iso, "analysis": analysis, "revision_job_id": revision_job_id},
     )
     return {
         "ok": True,
@@ -3005,6 +3127,9 @@ def _apply_publish_rejection(db: Session, ws_id: str, rec: PublishingRecord, rea
         "publish_status": rec.publish_status,
         "rejection_reason": clean_reason,
         "rejected_at": now_iso,
+        "analysis": analysis,
+        "revision_job_id": revision_job_id,
+        "original_preserved": True,
     }
 
 
@@ -3021,6 +3146,7 @@ def approve_publish(record_id: str, body: ApprovePublishIn, db: Session = Depend
             status_code=409,
             detail="Rejected videos cannot be approved directly. Explicitly reopen the item for review first.",
         )
+    now_iso = datetime.now(timezone.utc).isoformat()
     rec.approval_status = "approved"
     if rec.publish_status == "rejected":
         rec.publish_status = "staged"
@@ -3028,6 +3154,17 @@ def approve_publish(record_id: str, body: ApprovePublishIn, db: Session = Depend
         rec.error_message = ""
     if body.privacy_status in ("private", "unlisted", "public"):
         rec.privacy_status = body.privacy_status
+    meta = dict(rec.platform_response) if isinstance(rec.platform_response, dict) else {}
+    hist = list(meta.get("review_history") or [])
+    hist.append({
+        "event": "approved",
+        "actor": "owner",
+        "timestamp": now_iso,
+        "privacy_status": rec.privacy_status,
+        "note": "Owner-approved; QA agents cannot override owner decision.",
+    })
+    meta["review_history"] = hist
+    rec.platform_response = meta
     db.commit()
     db.refresh(rec)
     _audit(db, ws.id, "publish_approval", "publishing_record", rec.id, {"approved": True, "privacy": rec.privacy_status, "reopened": body.reopen})
@@ -3046,7 +3183,44 @@ def reject_publish(record_id: str, body: RejectPublishIn | None = None, db: Sess
     rec = db.query(PublishingRecord).filter(PublishingRecord.id == record_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Publishing record not found")
-    return _apply_publish_rejection(db, ws.id, rec, body.reason if body else "")
+    return _apply_publish_rejection(
+        db,
+        ws.id,
+        rec,
+        body.reason if body else "",
+        queue_revision=body.queue_revision if body else True,
+    )
+
+
+@router.post("/publishing/{record_id}/resubmit-revised")
+def resubmit_revised_for_owner_review(record_id: str, db: Session = Depends(get_db)):
+    """Return a revised video back to pending Owner approval without auto-publishing."""
+    _, ws = _default_workspace(db)
+    rec = db.query(PublishingRecord).filter(PublishingRecord.id == record_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Publishing record not found")
+    if rec.publish_status == "published":
+        raise HTTPException(status_code=409, detail="Already published videos cannot be resubmitted.")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    rec.approval_status = "pending_approval"
+    rec.publish_status = "staged"
+    meta = dict(rec.platform_response) if isinstance(rec.platform_response, dict) else {}
+    hist = list(meta.get("review_history") or [])
+    hist.append({"event": "resubmitted_for_owner_review", "actor": "production_pipeline", "timestamp": now_iso})
+    meta["review_history"] = hist
+    rec.platform_response = meta
+    db.commit()
+    db.refresh(rec)
+    _audit(db, ws.id, "publish_resubmitted", "publishing_record", rec.id, {"timestamp": now_iso})
+    return {"ok": True, "record_id": rec.id, "approval_status": rec.approval_status, "publish_status": rec.publish_status}
+
+
+@router.get("/characters/library")
+def list_character_factory_library():
+    """Return all permanent reusable Character Factory assets & 4-style manifests."""
+    from app.services.character_factory import list_library_characters
+    chars = list_library_characters()
+    return {"ok": True, "count": len(chars), "characters": chars}
 
 
 @router.post("/publishing/{record_id}/reopen")
@@ -3964,6 +4138,52 @@ def produce_cinematic_short_endpoint(body: dict[str, Any] | None = None, db: Ses
     if not res.get("ok"):
         raise HTTPException(status_code=500, detail=res.get("error", "Animated Short production failed"))
     return res
+
+
+@router.post("/production/requirement-gate")
+def evaluate_requirement_gate_endpoint(body: dict[str, Any]):
+    """Mandatory pre-generation Requirement-Matching Gate & weighted score (blocks critical mismatches)."""
+    from app.services.qa_service import QualityAssuranceService
+    return QualityAssuranceService().evaluate_requirement_matching_gate(
+        user_request=str(body.get("user_request") or ""),
+        requested_style=str(body.get("requested_style") or "auto"),
+        requested_duration_sec=int(body.get("requested_duration_sec") or 120),
+        requested_aspect=str(body.get("requested_aspect") or "9:16"),
+        proposed_engine=str(body.get("proposed_engine") or "2d_procedural"),
+        proposed_voice_engine=str(body.get("proposed_voice_engine") or "windows_sapi5"),
+        proposed_has_real_motion=bool(body.get("proposed_has_real_motion", False)),
+        proposed_is_slideshow=bool(body.get("proposed_is_slideshow", False)),
+        proposed_has_lip_sync=bool(body.get("proposed_has_lip_sync", False)),
+        proposed_has_character_consistency=bool(body.get("proposed_has_character_consistency", False)),
+        proposed_sample_verified=bool(body.get("proposed_sample_verified", False)),
+        proposed_voice_sample_verified=bool(body.get("proposed_voice_sample_verified", False)),
+        proposed_music_verified=bool(body.get("proposed_music_verified", False)),
+        language=str(body.get("language") or "hi"),
+        owner_approved_plan=bool(body.get("owner_approved_plan", False)),
+    )
+
+
+@router.post("/production/adaptive-strategy")
+def plan_adaptive_strategy_endpoint(body: dict[str, Any]):
+    """Universal adaptive Option A (direct) vs Option B (multi-scene + resume) planner."""
+    from app.services.duration_planner import DurationPlanner
+    return DurationPlanner().plan_adaptive_production_strategy(
+        title=str(body.get("title") or "Untitled Production"),
+        category=str(body.get("category") or "horror"),
+        requested_duration_sec=int(body.get("requested_duration_sec") or 60),
+        style=str(body.get("style") or "auto"),
+        model_max_clip_sec=float(body.get("model_max_clip_sec") or 4.0),
+        completed_scene_indices=list(body.get("completed_scene_indices") or []),
+        character_ids=list(body.get("character_ids") or []),
+        voice_identity=str(body.get("voice_identity") or "Orus"),
+        environment_id=str(body.get("environment_id") or "default_story_env"),
+    )
+
+
+@router.post("/audio/benchmark-hindi")
+def benchmark_hindi_voices_endpoint(body: dict[str, Any] | None = None):
+    """Run real multi-model Hindi voice benchmark across Gemini Charon/Orus, Piper ONNX & Kokoro."""
+    return AudioEngine().benchmark_hindi_voices(passage=str((body or {}).get("passage") or ""))
 
 
 @router.post("/songs/{song_id}/verify-vocal")

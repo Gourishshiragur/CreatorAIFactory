@@ -427,3 +427,79 @@ class DurationPlanner:
                 if is_song else ""
             ),
         }
+
+    def plan_adaptive_production_strategy(
+        self,
+        title: str,
+        category: str,
+        requested_duration_sec: int,
+        style: str = "auto",
+        model_max_clip_sec: float = 4.0,
+        completed_scene_indices: list[int] | None = None,
+        character_ids: list[str] | None = None,
+        voice_identity: str = "Orus",
+        environment_id: str = "default_story_env",
+    ) -> dict[str, Any]:
+        """Universal adaptive video generation strategy (Option A direct vs Option B multi-scene + resume)."""
+        import math
+
+        req_dur = max(4, int(requested_duration_sec))
+        clip_cap = max(1.0, float(model_max_clip_sec))
+        done_set = set(completed_scene_indices or [])
+
+        if req_dur <= clip_cap:
+            strategy = "OPTION_A_DIRECT_COMPLETE"
+            n_scenes = 1
+        else:
+            strategy = "OPTION_B_MULTI_SCENE_CONNECTED"
+            n_scenes = int(math.ceil(req_dur / clip_cap))
+
+        scenes: list[dict[str, Any]] = []
+        cursor = 0.0
+        for idx in range(1, n_scenes + 1):
+            dur = round(min(clip_cap, req_dur - cursor), 2)
+            status = "completed" if idx in done_set else "pending"
+            scenes.append({
+                "scene_index": idx,
+                "start_sec": round(cursor, 2),
+                "end_sec": round(cursor + dur, 2),
+                "duration_sec": dur,
+                "status": status,
+                "continues_from_scene": idx - 1 if idx > 1 else None,
+                "character_ids": character_ids or [],
+                "environment_id": environment_id,
+                "voice_identity": voice_identity,
+                "visual_style": style,
+                "transition_in": "none" if idx == 1 else "continuity_crossfade",
+            })
+            cursor += dur
+
+        completed_count = sum(1 for s in scenes if s["status"] == "completed")
+        remaining = [s["scene_index"] for s in scenes if s["status"] != "completed"]
+        actual_generated_sec = round(sum(s["duration_sec"] for s in scenes if s["status"] == "completed"), 2)
+
+        return {
+            "ok": True,
+            "title": title,
+            "category": category,
+            "style": style,
+            "strategy": strategy,
+            "model_max_clip_sec": clip_cap,
+            "requested_duration_sec": req_dur,
+            "actual_generated_duration_sec": actual_generated_sec,
+            "planned_scenes_count": n_scenes,
+            "completed_scenes_count": completed_count,
+            "remaining_scenes_count": len(remaining),
+            "next_resume_scene_index": remaining[0] if remaining else None,
+            "is_complete_film": (completed_count == n_scenes and actual_generated_sec + 0.5 >= req_dur),
+            "never_label_preview_as_complete": True,
+            "continuity_lock": {
+                "character_ids": character_ids or [],
+                "environment_id": environment_id,
+                "voice_identity": voice_identity,
+                "visual_style": style,
+                "chronology_enforced": True,
+            },
+            "scenes": scenes,
+            "zero_budget_enforced": True,
+        }

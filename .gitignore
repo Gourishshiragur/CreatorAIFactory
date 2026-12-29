@@ -58,6 +58,16 @@ storage/worker_registry.json
 storage/youtube_shorts_history.json
 storage/latest_youtube_shorts_report.json
 storage/latest_animation_shorts_report.json
+storage/character_assets_cc0/
+storage/character_downloads/
+storage/tmp/
+media/characters/
+media/character_previews/
+storage/character_library/**/*.blend
+storage/character_library/**/*.blend1
+storage/character_library/**/*.glb
+storage/character_library/**/*.mp4
+storage/character_library/**/*.png
 storage/external_tests/*
 storage/archive/*
 storage/models/*

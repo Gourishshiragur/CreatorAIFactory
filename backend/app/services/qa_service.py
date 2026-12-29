@@ -249,3 +249,183 @@ class QualityAssuranceService:
             "safety_passed": safety_passed,
             "revision_stage": "" if passed else (revision_stage or "review"),
         }
+
+    def evaluate_requirement_matching_gate(
+        self,
+        user_request: str,
+        requested_style: str = "auto",
+        requested_duration_sec: int = 120,
+        requested_aspect: str = "9:16",
+        proposed_engine: str = "2d_procedural",
+        proposed_voice_engine: str = "windows_sapi5",
+        proposed_has_real_motion: bool = False,
+        proposed_is_slideshow: bool = False,
+        proposed_has_lip_sync: bool = False,
+        proposed_has_character_consistency: bool = False,
+        proposed_sample_verified: bool = False,
+        proposed_voice_sample_verified: bool = False,
+        proposed_music_verified: bool = False,
+        language: str = "hi",
+        owner_approved_plan: bool = False,
+    ) -> dict[str, Any]:
+        """Mandatory pre-generation Requirement-Matching Gate & weighted quality score.
+
+        Weights: Visual 25% | Character Animation 20% | Voice & Pronunciation 20% |
+                 Story & Continuity 15% | Camera/Lighting 10% | Music & Sound 10%.
+        ANY critical requirement failure BLOCKS full generation regardless of total score!
+        """
+        low = (user_request or "").lower()
+        wants_cinema_real = any(k in low for k in ("photoreal", "live-action", "live action", "real human", "realistic human", "arri", "cinematic film", "emotional film"))
+        wants_3d = any(k in low for k in ("3d", "clay", "blender", "pixar"))
+        wants_2d = any(k in low for k in ("2d", "cartoon", "anime", "shinkai"))
+        wants_hindi = language.lower().startswith("hi") or any(k in low for k in ("hindi", "हिन्दी", "हिंदी"))
+        wants_expressive_voice = wants_hindi or any(k in low for k in ("baritone", "emotional", "horror", "dialogue", "natural voice", "voice acting"))
+
+        visual_score = 100.0
+        anim_score = 100.0
+        voice_score = 100.0
+        story_score = 92.0 if proposed_has_character_consistency else 55.0
+        cam_score = 88.0 if not proposed_is_slideshow else 35.0
+        music_score = 88.0 if proposed_music_verified else 55.0
+
+        critical_failures: list[str] = []
+        checks: list[dict[str, Any]] = []
+
+        # 1. Slideshow / static-image rejection
+        is_slide_fail = bool(proposed_is_slideshow or not proposed_has_real_motion)
+        if is_slide_fail:
+            visual_score -= 60.0
+            anim_score -= 75.0
+            critical_failures.append("CRITICAL: Proposed output is static images / slideshow — NOT genuine character animation or moving video.")
+        checks.append({
+            "requirement": "Genuine character movement & animation (no slideshow)",
+            "requested": "Real moving character animation / temporal video",
+            "selected_method": proposed_engine,
+            "verified_capability": "temporal_motion" if not is_slide_fail else "static_slideshow_rejected",
+            "meets_requirement": not is_slide_fail,
+            "critical": True,
+            "confidence": "high",
+        })
+
+        # 2. Style mismatch (never silently downgrade cinematic/real human/3D to low-detail 2D!)
+        style_mismatch = False
+        if wants_cinema_real and proposed_engine in ("2d_procedural", "slideshow", "static_image"):
+            style_mismatch = True
+            visual_score -= 50.0
+            critical_failures.append(f"CRITICAL: Requested realistic/cinematic film but proposed engine '{proposed_engine}' cannot produce photorealistic humans.")
+        elif wants_3d and proposed_engine in ("2d_procedural", "slideshow"):
+            style_mismatch = True
+            visual_score -= 40.0
+            critical_failures.append(f"CRITICAL: Requested 3D/clay animation but proposed engine is '{proposed_engine}'.")
+        elif requested_style == "realistic_ai" and proposed_engine != "hf_zerogpu_video":
+            style_mismatch = True
+            visual_score -= 45.0
+            critical_failures.append("CRITICAL: Realistic AI video requested, but no verified free GPU video generator is selected.")
+        checks.append({
+            "requirement": "Requested visual style & realism",
+            "requested": requested_style if requested_style != "auto" else ("cinematic/realistic" if wants_cinema_real else ("3d" if wants_3d else ("2d" if wants_2d else "adaptive"))),
+            "selected_method": proposed_engine,
+            "verified_capability": "matched" if not style_mismatch else "downgrade_detected",
+            "meets_requirement": not style_mismatch,
+            "critical": True,
+            "confidence": "high",
+        })
+
+        # 3. Voice quality & Hindi pronunciation check (never treat robotic SAPI5 as expressive Hindi!)
+        voice_fail = False
+        if wants_expressive_voice and proposed_voice_engine in ("windows_sapi5", "none", "robotic_tts"):
+            voice_fail = True
+            voice_score -= 70.0
+            critical_failures.append(f"CRITICAL: Expressive/natural Hindi voice requested, but '{proposed_voice_engine}' is flat/robotic or lacks Hindi voice acting.")
+        elif not proposed_voice_sample_verified:
+            voice_score -= 28.0
+        checks.append({
+            "requirement": "Voice quality, emotion & Hindi pronunciation",
+            "requested": "Natural expressive Hindi/multilingual acting" if wants_hindi else "Natural expressive narration",
+            "selected_method": proposed_voice_engine,
+            "verified_capability": "sample_verified" if (not voice_fail and proposed_voice_sample_verified) else ("unverified_sample" if not voice_fail else "robotic_mismatch"),
+            "meets_requirement": not voice_fail and proposed_voice_sample_verified,
+            "critical": True if voice_fail else False,
+            "confidence": "high" if proposed_voice_sample_verified else "medium",
+        })
+
+        # 4. Character consistency & lip-sync check
+        if not proposed_has_character_consistency:
+            anim_score -= 25.0
+        if not proposed_has_lip_sync:
+            anim_score -= 20.0
+        checks.append({
+            "requirement": "Character consistency & facial lip-sync",
+            "requested": "Consistent character identity + expressive lip-sync",
+            "selected_method": "character_library_rig" if proposed_has_character_consistency else "unanchored",
+            "verified_capability": f"consistency={proposed_has_character_consistency}, lip_sync={proposed_has_lip_sync}",
+            "meets_requirement": bool(proposed_has_character_consistency and proposed_has_lip_sync),
+            "critical": False,
+            "confidence": "medium",
+        })
+
+        # 5. Pre-generation visual sample check
+        if not proposed_sample_verified:
+            visual_score -= 22.0
+            critical_failures.append("CRITICAL: Short visual style sample has NOT been generated and verified before full production.")
+        checks.append({
+            "requirement": "Pre-generation short style sample verified",
+            "requested": "Verify motion, character, lighting & voice sample before spending quota",
+            "selected_method": proposed_engine,
+            "verified_capability": "verified" if proposed_sample_verified else "missing_sample",
+            "meets_requirement": bool(proposed_sample_verified),
+            "critical": True,
+            "confidence": "high",
+        })
+
+        visual_score = max(0.0, min(100.0, visual_score))
+        anim_score = max(0.0, min(100.0, anim_score))
+        voice_score = max(0.0, min(100.0, voice_score))
+
+        total_score = round(
+            visual_score * 0.25
+            + anim_score * 0.20
+            + voice_score * 0.20
+            + story_score * 0.15
+            + cam_score * 0.10
+            + music_score * 0.10,
+            1,
+        )
+        gate_passed = (len(critical_failures) == 0) and (total_score >= 75.0)
+        can_start_full = gate_passed and bool(owner_approved_plan)
+
+        alternatives = [
+            "Use CAIF permanent rigged Blender 5.3 + MPFB2 characters (father_arjun_35 + son_aarav_02) in realistic_3d, stylised_3d, clay_3d, or NPR cartoon_2d with bone-keyframed walking & facial shape-keys (₹0 local).",
+            "For photorealistic live-action human clips, queue shots on free external GPU / HF ZeroGPU Wan 2.2 I2V when daily quota is available and assemble via FFmpeg.",
+            "For natural Hindi dialogue, use live Gemini 3.8 TTS (Charon/Orus/Aoede) or verified MIT Piper Hindi ONNX (rohan/priyamvada) after auditioning a short sample.",
+        ]
+
+        return {
+            "ok": True,
+            "gate_passed": gate_passed,
+            "can_start_full_production": can_start_full,
+            "blocked_reason": "; ".join(critical_failures) if critical_failures else ("" if owner_approved_plan else "Awaiting explicit Owner approval of pre-generation blueprint & samples."),
+            "total_score": total_score,
+            "weights": {
+                "visual_quality": 0.25,
+                "character_animation_movement": 0.20,
+                "voice_and_pronunciation": 0.20,
+                "story_and_continuity": 0.15,
+                "camera_lighting_composition": 0.10,
+                "music_and_sound_design": 0.10,
+            },
+            "dimension_scores": {
+                "visual_quality": visual_score,
+                "character_animation_movement": anim_score,
+                "voice_and_pronunciation": voice_score,
+                "story_and_continuity": story_score,
+                "camera_lighting_composition": cam_score,
+                "music_and_sound_design": music_score,
+            },
+            "critical_failures": critical_failures,
+            "checks": checks,
+            "requested_duration_sec": requested_duration_sec,
+            "requested_aspect": requested_aspect,
+            "free_alternatives": alternatives,
+            "zero_budget_enforced": True,
+        }

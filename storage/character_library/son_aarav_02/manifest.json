@@ -1,0 +1,353 @@
+{
+  "char_id": "son_aarav_02",
+  "spec": {
+    "char_id": "son_aarav_02",
+    "name": "Aarav",
+    "display_name": "Aarav (Indian Boy, 2, Autistic)",
+    "archetype": "indian_toddler_boy",
+    "age_years": 2,
+    "height_m": 0.88,
+    "gender": "male",
+    "ethnicity": "Indian (South Asian)",
+    "hair": "Soft dark black wavy toddler hair with gentle side tuft",
+    "facial_features": "Natural 2-year-old toddler proportions, warm expressive dark brown eyes, soft rosy cheeks, cute button nose, gentle ears",
+    "clothing": "Cozy mustard-amber cotton t-shirt with small embroidered star, soft navy toddler joggers, little cream-and-teal sneakers",
+    "personality": "Curious, observant, affectionate, uniquely expressive \u2014 autistic identity represented respectfully with natural human features and zero stereotypes",
+    "respectful_representation_note": "No exaggerated or stereotypical facial features or behaviours. Natural, dignified, loving Indian toddler design matching real age-2 anatomy.",
+    "voice_profile": {
+      "preferred_gemini_voice": "Puck",
+      "piper_fallback": "hi_IN-priyamvada-medium.onnx",
+      "register": "gentle_toddler_hi_en"
+    },
+    "palette": {
+      "skin": [
+        208,
+        156,
+        118
+      ],
+      "skin_shadow": [
+        170,
+        118,
+        84
+      ],
+      "skin_hi": [
+        232,
+        186,
+        150
+      ],
+      "hair": [
+        24,
+        20,
+        22
+      ],
+      "hair_hi": [
+        56,
+        46,
+        48
+      ],
+      "iris": [
+        64,
+        36,
+        20
+      ],
+      "shirt": [
+        218,
+        156,
+        48
+      ],
+      "shirt_shadow": [
+        176,
+        118,
+        28
+      ],
+      "shirt_hi": [
+        244,
+        194,
+        92
+      ],
+      "pants": [
+        46,
+        62,
+        94
+      ],
+      "pants_shadow": [
+        30,
+        42,
+        68
+      ],
+      "shoes": [
+        228,
+        224,
+        214
+      ],
+      "collar": [
+        248,
+        232,
+        186
+      ],
+      "bg_a": [
+        34,
+        42,
+        58
+      ],
+      "bg_b": [
+        64,
+        78,
+        98
+      ]
+    },
+    "proportions_2d": {
+      "head_rx": 74,
+      "head_ry": 78,
+      "neck_w": 28,
+      "neck_h": 18,
+      "shoulder_w": 76,
+      "torso_h": 122,
+      "hip_w": 70,
+      "arm_len": 106,
+      "arm_w": 28,
+      "leg_len": 124,
+      "leg_w": 34,
+      "is_toddler": true
+    }
+  },
+  "formats": {
+    "realistic_3d": {
+      "ok": true,
+      "char_id": "son_aarav_02",
+      "style": "realistic_3d",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\son_aarav_02_realistic_3d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\son_aarav_02_realistic_3d.glb",
+      "height_m": 0.641,
+      "vertex_count_body": 19158,
+      "rig_bones": 163,
+      "facial_shapekeys": [
+        "eye-left-closure",
+        "eye-left-opened-up",
+        "eye-right-closure",
+        "eye-right-opened-up",
+        "eyebrows-left-down",
+        "eyebrows-left-inner-up",
+        "eyebrows-left-up",
+        "eyebrows-right-down",
+        "eyebrows-right-inner-up",
+        "eyebrows-right-up",
+        "mouth-compression",
+        "mouth-corner-puller",
+        "mouth-depression",
+        "mouth-open",
+        "mouth-protusion",
+        "mouth-pursing",
+        "mouth-retraction",
+        "mouth-upward-retraction",
+        "nose-left-elevation",
+        "nose-right-elevation"
+      ],
+      "equipped_assets": [
+        "eyes",
+        "eyebrows",
+        "eyelashes",
+        "teeth",
+        "tongue",
+        "hair",
+        "clothes_0",
+        "shoes"
+      ],
+      "rendered_views": {
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\expression_sheet.png"
+      },
+      "expression_frames": [],
+      "viseme_frames": [],
+      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\turntable.mp4"
+    },
+    "cartoon_2d": {
+      "ok": true,
+      "char_id": "son_aarav_02",
+      "style": "cartoon_2d",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\son_aarav_02_cartoon_2d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\son_aarav_02_cartoon_2d.glb",
+      "height_m": 0.647,
+      "vertex_count_body": 19158,
+      "rig_bones": 163,
+      "facial_shapekeys": [
+        "eye-left-closure",
+        "eye-left-opened-up",
+        "eye-right-closure",
+        "eye-right-opened-up",
+        "eyebrows-left-down",
+        "eyebrows-left-inner-up",
+        "eyebrows-left-up",
+        "eyebrows-right-down",
+        "eyebrows-right-inner-up",
+        "eyebrows-right-up",
+        "mouth-compression",
+        "mouth-corner-puller",
+        "mouth-depression",
+        "mouth-open",
+        "mouth-protusion",
+        "mouth-pursing",
+        "mouth-retraction",
+        "mouth-upward-retraction",
+        "nose-left-elevation",
+        "nose-right-elevation"
+      ],
+      "equipped_assets": [
+        "eyes",
+        "eyebrows",
+        "eyelashes",
+        "teeth",
+        "tongue",
+        "hair",
+        "clothes_0",
+        "shoes"
+      ],
+      "rendered_views": {
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\expression_sheet.png",
+        "mouth_viseme_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\mouth_viseme_sheet.png"
+      },
+      "expression_frames": [],
+      "viseme_frames": [],
+      "turntable_mp4": ""
+    },
+    "clay_3d": {
+      "ok": true,
+      "char_id": "son_aarav_02",
+      "style": "clay_3d",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\son_aarav_02_clay_3d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\son_aarav_02_clay_3d.glb",
+      "height_m": 0.641,
+      "vertex_count_body": 19158,
+      "rig_bones": 163,
+      "facial_shapekeys": [
+        "eye-left-closure",
+        "eye-left-opened-up",
+        "eye-right-closure",
+        "eye-right-opened-up",
+        "eyebrows-left-down",
+        "eyebrows-left-inner-up",
+        "eyebrows-left-up",
+        "eyebrows-right-down",
+        "eyebrows-right-inner-up",
+        "eyebrows-right-up",
+        "mouth-compression",
+        "mouth-corner-puller",
+        "mouth-depression",
+        "mouth-open",
+        "mouth-protusion",
+        "mouth-pursing",
+        "mouth-retraction",
+        "mouth-upward-retraction",
+        "nose-left-elevation",
+        "nose-right-elevation"
+      ],
+      "equipped_assets": [
+        "eyes",
+        "eyebrows",
+        "eyelashes",
+        "teeth",
+        "tongue",
+        "hair",
+        "clothes_0",
+        "shoes"
+      ],
+      "rendered_views": {
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\expression_sheet.png"
+      },
+      "expression_frames": [],
+      "viseme_frames": [],
+      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\turntable.mp4"
+    },
+    "stylised_3d": {
+      "ok": true,
+      "char_id": "son_aarav_02",
+      "style": "stylised_3d",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\son_aarav_02_stylised_3d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\son_aarav_02_stylised_3d.glb",
+      "height_m": 0.648,
+      "vertex_count_body": 19158,
+      "rig_bones": 163,
+      "facial_shapekeys": [
+        "eye-left-closure",
+        "eye-left-opened-up",
+        "eye-right-closure",
+        "eye-right-opened-up",
+        "eyebrows-left-down",
+        "eyebrows-left-inner-up",
+        "eyebrows-left-up",
+        "eyebrows-right-down",
+        "eyebrows-right-inner-up",
+        "eyebrows-right-up",
+        "mouth-compression",
+        "mouth-corner-puller",
+        "mouth-depression",
+        "mouth-open",
+        "mouth-protusion",
+        "mouth-pursing",
+        "mouth-retraction",
+        "mouth-upward-retraction",
+        "nose-left-elevation",
+        "nose-right-elevation"
+      ],
+      "equipped_assets": [
+        "eyes",
+        "eyebrows",
+        "eyelashes",
+        "teeth",
+        "tongue",
+        "hair",
+        "clothes_0",
+        "shoes"
+      ],
+      "rendered_views": {
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\expression_sheet.png"
+      },
+      "expression_frames": [],
+      "viseme_frames": [],
+      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\turntable.mp4"
+    }
+  },
+  "license_info": {
+    "base_mesh_and_rig": "CC0-1.0 (MakeHuman / MPFB2)",
+    "eyes_hair_clothes_skins": "CC0-1.0 (MakeHuman Community official asset packs)",
+    "commercial_safe": true,
+    "cost_inr": 0
+  },
+  "animation_readiness": {
+    "walk": true,
+    "run": true,
+    "sit": true,
+    "stand": true,
+    "talk": true,
+    "smile": true,
+    "cry": true,
+    "hug": true,
+    "hold_hands": true,
+    "interact": true,
+    "facial_lip_sync": true
+  },
+  "updated_at": "2026-12-29T11:58:57.254536+00:00"
+}

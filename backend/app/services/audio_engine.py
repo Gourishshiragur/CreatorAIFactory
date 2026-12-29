@@ -15,9 +15,177 @@ logger = logging.getLogger(__name__)
 
 
 class AudioEngine:
-    """Zero-budget local audio production: Windows SAPI5 TTS, lip-sync envelope extraction,
-    FFmpeg procedural music beds & SFX, and loudness-normalized mixing/ducking.
+    """Zero-budget local audio production: Windows SAPI5 TTS, Piper Hindi ONNX, Gemini free-tier TTS,
+    7 emotional baritone mastering profiles, lip-sync envelope extraction, multi-model Hindi benchmarking,
+    procedural cinematic music/SFX, and loudness-normalized 4-bus mixing.
     """
+
+    EMOTIONAL_VOICE_PROFILES: dict[str, dict[str, str]] = {
+        "horror": {
+            "gemini_voice": "Charon",
+            "description": "Deep, mysterious, close-mic baritone with restrained dread & eerie pauses.",
+            "ff_filter": "aresample=44100,highpass=f=55,lowshelf=g=3.6:f=115,equalizer=f=240:t=q:w=1.1:g=1.6,equalizer=f=3600:t=q:w=1.6:g=-1.2,acompressor=threshold=-21dB:ratio=2.6:attack=14:release=160,loudnorm=I=-14.0:TP=-1.0:LRA=8",
+        },
+        "whisper": {
+            "gemini_voice": "Enceladus",
+            "description": "Hushed, breathy, intimate chilling whisper.",
+            "ff_filter": "aresample=44100,highpass=f=110,equalizer=f=4200:t=q:w=1.4:g=2.5,lowshelf=g=1.2:f=160,acompressor=threshold=-24dB:ratio=2.8:attack=10:release=120,loudnorm=I=-15.5:TP=-1.2:LRA=6",
+        },
+        "thriller": {
+            "gemini_voice": "Orus",
+            "description": "Tense, controlled, suspenseful adult male presence.",
+            "ff_filter": "aresample=44100,highpass=f=60,lowshelf=g=3.0:f=120,equalizer=f=2800:t=q:w=1.5:g=1.2,acompressor=threshold=-19dB:ratio=2.8:attack=10:release=130,loudnorm=I=-13.8:TP=-1.0:LRA=7",
+        },
+        "emotional": {
+            "gemini_voice": "Charon",
+            "description": "Heartfelt, warm, expressive storytelling depth.",
+            "ff_filter": "aresample=44100,highpass=f=60,lowshelf=g=2.8:f=125,equalizer=f=3200:t=q:w=1.8:g=-0.8,acompressor=threshold=-20dB:ratio=2.2:attack=16:release=170,loudnorm=I=-14.2:TP=-1.0:LRA=8",
+        },
+        "powerful_narration": {
+            "gemini_voice": "Orus",
+            "description": "Commanding, resonant, chest-heavy cinema trailer baritone.",
+            "ff_filter": "aresample=44100,highpass=f=50,lowshelf=g=4.2:f=110,equalizer=f=210:t=q:w=1.0:g=2.2,equalizer=f=3000:t=q:w=1.4:g=1.5,acompressor=threshold=-18dB:ratio=3.0:attack=12:release=140,loudnorm=I=-13.2:TP=-1.0:LRA=7",
+        },
+        "happy": {
+            "gemini_voice": "Puck",
+            "description": "Warm, bright, energetic animated delivery.",
+            "ff_filter": "aresample=44100,highpass=f=75,equalizer=f=3600:t=q:w=1.5:g=1.6,acompressor=threshold=-20dB:ratio=2.2:attack=10:release=120,loudnorm=I=-13.8:TP=-1.0:LRA=7",
+        },
+        "sad": {
+            "gemini_voice": "Charon",
+            "description": "Vulnerable, soft, emotionally restrained pacing.",
+            "ff_filter": "aresample=44100,highpass=f=65,lowshelf=g=2.4:f=130,equalizer=f=3800:t=q:w=1.6:g=-1.6,acompressor=threshold=-22dB:ratio=2.1:attack=18:release=180,loudnorm=I=-14.8:TP=-1.2:LRA=8",
+        },
+        "action": {
+            "gemini_voice": "Fenrir",
+            "description": "Intense, forceful, urgent adrenaline delivery.",
+            "ff_filter": "aresample=44100,highpass=f=65,lowshelf=g=3.2:f=120,equalizer=f=2600:t=q:w=1.4:g=2.2,acompressor=threshold=-17dB:ratio=3.2:attack=8:release=100,loudnorm=I=-13.0:TP=-1.0:LRA=6",
+        },
+    }
+
+    def build_emotion_mastering_chain(self, emotion: str = "horror") -> str:
+        key = (emotion or "horror").lower()
+        alias = {"opening": "horror", "suspense": "thriller", "ghost": "whisper", "chase": "action", "revelation": "emotional", "climax": "powerful_narration", "warm": "emotional", "closing": "powerful_narration", "curious": "emotional", "neutral": "emotional"}
+        prof = self.EMOTIONAL_VOICE_PROFILES.get(alias.get(key, key), self.EMOTIONAL_VOICE_PROFILES["horror"])
+        return prof["ff_filter"]
+
+    def analyze_wav_metrics(self, wav_path: Path) -> dict[str, Any]:
+        """Measure actual duration, RMS loudness (dBFS), peak (dBFS) & clipping count from real WAV bytes."""
+        import array
+        if not wav_path.is_file():
+            return {"ok": False, "error": "missing"}
+        try:
+            with wave.open(str(wav_path), "rb") as wf:
+                sr = wf.getframerate()
+                n = wf.getnframes()
+                ch = wf.getnchannels()
+                sw = wf.getsampwidth()
+                raw = wf.readframes(n)
+            if sw != 2 or not raw:
+                return {"ok": True, "duration_sec": round(n / float(sr or 1), 2), "channels": ch}
+            samples = array.array("h", raw)
+            if not samples:
+                return {"ok": False, "error": "empty"}
+            sq = sum(float(s) * float(s) for s in samples)
+            rms = math.sqrt(sq / len(samples)) / 32768.0
+            peak = max(abs(s) for s in samples) / 32768.0
+            clipped = sum(1 for s in samples if abs(s) >= 32760)
+            return {
+                "ok": True,
+                "duration_sec": round(n / float(sr), 2),
+                "sample_rate": sr,
+                "channels": ch,
+                "rms_dbfs": round(20.0 * math.log10(max(rms, 1e-6)), 1),
+                "peak_dbfs": round(20.0 * math.log10(max(peak, 1e-6)), 1),
+                "clipped_samples": clipped,
+                "size_bytes": wav_path.stat().st_size,
+            }
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:160]}
+
+    def benchmark_hindi_voices(self, passage: str = "") -> dict[str, Any]:
+        """Benchmark Gemini Charon, Gemini Orus, local Piper Hindi ONNX & cached/live Kokoro on the SAME Hindi passage."""
+        import json
+        text = passage.strip() or "उस रात घड़ी ठीक दो बजकर सत्रह मिनट पर रुक गई थी। बाहर कोहरा गहरा था... और कोई मेरे दरवाज़े के ठीक पीछे सांस ले रहा था।"
+        bdir = self.cfg.storage_dir / "benchmarks" / "hindi_voice_bench"
+        bdir.mkdir(parents=True, exist_ok=True)
+        results: list[dict[str, Any]] = []
+
+        # 1. Gemini Charon (baritone horror narrator)
+        w_charon = bdir / "bench_gemini_charon.wav"
+        if w_charon.is_file() and w_charon.stat().st_size > 16000:
+            r1 = {"ok": True, "model": "gemini-free-tts-cached"}
+        else:
+            r1 = self.synthesize_tts_gemini(text, w_charon, voice_role="narrator_baritone", delivery="horror", timeout=35)
+        results.append({
+            "engine": "gemini_free_tts_charon",
+            "ok": bool(r1.get("ok")),
+            "model": r1.get("model", "gemini-3.8-flash-tts"),
+            "path": str(w_charon) if r1.get("ok") else "",
+            "error": r1.get("error", ""),
+            "metrics": self.analyze_wav_metrics(w_charon) if r1.get("ok") else {},
+            "note": "Primary Indian-neutral deep male baritone narration (cloud free tier, ₹0).",
+        })
+
+        # 2. Gemini Orus (heavy grounded male character/trailer)
+        w_orus = bdir / "bench_gemini_orus.wav"
+        if w_orus.is_file() and w_orus.stat().st_size > 16000:
+            r2 = {"ok": True, "model": "gemini-free-tts-cached"}
+        else:
+            r2 = self.synthesize_tts_gemini(text, w_orus, voice_role="man", delivery="powerful_narration", timeout=35)
+        results.append({
+            "engine": "gemini_free_tts_orus",
+            "ok": bool(r2.get("ok")),
+            "model": r2.get("model", "gemini-3.8-flash-tts"),
+            "path": str(w_orus) if r2.get("ok") else "",
+            "error": r2.get("error", ""),
+            "metrics": self.analyze_wav_metrics(w_orus) if r2.get("ok") else {},
+            "note": "Heavy grounded male dramatic character/trailer voice (cloud free tier, ₹0).",
+        })
+
+        # 3. Local Piper Hindi ONNX (MIT offline)
+        piper_onnx = self.cfg.storage_dir / "models" / "piper" / "hi_IN-rohan-medium.onnx"
+        w_piper = bdir / "bench_piper_rohan.wav"
+        if piper_onnx.is_file():
+            r3 = self.synthesize_tts_piper(text, w_piper, voice_role="narrator_baritone", delivery="opening")
+            results.append({
+                "engine": "piper_onnx_hi_in_rohan",
+                "ok": bool(r3.get("ok")),
+                "model": "hi_IN-rohan-medium.onnx",
+                "path": str(w_piper) if r3.get("ok") else "",
+                "error": r3.get("error", ""),
+                "metrics": self.analyze_wav_metrics(w_piper) if r3.get("ok") else {},
+                "note": "100% offline MIT-licensed backup — flatter prosody than Gemini, reliable Hindi pronunciation.",
+            })
+        else:
+            results.append({"engine": "piper_onnx_hi_in_rohan", "ok": False, "error": "ONNX model missing locally"})
+
+        # 4. Kokoro Hindi (prior live verified external HF sample)
+        kokoro_existing = self.cfg.storage_dir / "external_tests" / "live_kokoro_hindi.wav"
+        if kokoro_existing.is_file():
+            results.append({
+                "engine": "kokoro_hindi_hf_space",
+                "ok": True,
+                "model": "leonelhs/kokoro-tts-hindi",
+                "path": str(kokoro_existing),
+                "metrics": self.analyze_wav_metrics(kokoro_existing),
+                "note": "Previously live-generated HF Space sample (subject to public Space queue availability).",
+            })
+
+        report = {
+            "ok": any(x.get("ok") for x in results),
+            "passage": text,
+            "samples_evaluated": len(results),
+            "results": results,
+            "selection_recommendation": {
+                "horror_baritone_narration": "gemini_free_tts_charon",
+                "powerful_male_character": "gemini_free_tts_orus",
+                "offline_zero_quota_fallback": "piper_onnx_hi_in_rohan",
+                "note": "Automated signal metrics measured (duration, RMS dBFS, peak dBFS, clipping). Human ear review recommended for emotional nuance.",
+            },
+        }
+        (bdir / "benchmark_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        return report
 
     def __init__(self) -> None:
         self.cfg = get_settings()
@@ -811,11 +979,12 @@ class AudioEngine:
 
             ffmpeg = self.cfg.resolve_ffmpeg()
             if ffmpeg:
+                # Apply emotion-aware studio baritone mastering (chest resonance, clarity, dynamics, -14 LUFS)
+                af_chain = self.build_emotion_mastering_chain(delivery)
                 proc = subprocess.run(
                     [
                         ffmpeg, "-y", "-loglevel", "warning", "-i", str(raw_wav),
-                        "-af",
-                        "aresample=44100,highpass=f=65,lowshelf=g=2.2:f=125,equalizer=f=3400:t=q:w=1.8:g=-1.8,acompressor=threshold=-20dB:ratio=2.4:attack=12:release=140,loudnorm=I=-13.5:TP=-1.0:LRA=7",
+                        "-af", af_chain,
                         "-ar", "44100", "-ac", "1", str(output_wav),
                     ],
                     capture_output=True, text=True, timeout=45,
