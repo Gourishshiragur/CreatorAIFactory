@@ -1,9 +1,12 @@
 {
-  "char_id": "father_arjun_35",
+  "char_id": "rish_father",
   "spec": {
-    "char_id": "father_arjun_35",
-    "name": "Arjun",
-    "display_name": "Arjun (Indian Father, 35)",
+    "char_id": "rish_father",
+    "name": "Rish",
+    "display_name": "Rish (Indian Father, 35)",
+    "previous_ids": [
+      "father_arjun_35"
+    ],
     "archetype": "indian_father_adult",
     "age_years": 35,
     "height_m": 1.76,
@@ -113,10 +116,10 @@
   "formats": {
     "realistic_3d": {
       "ok": true,
-      "char_id": "father_arjun_35",
+      "char_id": "rish_father",
       "style": "realistic_3d",
-      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\realistic_3d\\father_arjun_35_realistic_3d.blend",
-      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\realistic_3d\\father_arjun_35_realistic_3d.glb",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\realistic_3d\\rish_father_realistic_3d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\realistic_3d\\rish_father_realistic_3d.glb",
       "height_m": 1.842,
       "vertex_count_body": 19158,
       "rig_bones": 163,
@@ -153,24 +156,24 @@
         "shoes"
       ],
       "rendered_views": {
-        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\realistic_3d\\renders\\front.png",
-        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\realistic_3d\\renders\\side.png",
-        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\realistic_3d\\renders\\back.png",
-        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\realistic_3d\\renders\\three_quarter.png",
-        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\realistic_3d\\renders\\full_body.png",
-        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\realistic_3d\\renders\\face_closeup.png",
-        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\realistic_3d\\renders\\expression_sheet.png"
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\realistic_3d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\realistic_3d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\realistic_3d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\realistic_3d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\realistic_3d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\realistic_3d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\realistic_3d\\renders\\expression_sheet.png"
       },
       "expression_frames": [],
       "viseme_frames": [],
-      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\realistic_3d\\renders\\turntable.mp4"
+      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\realistic_3d\\renders\\turntable.mp4"
     },
     "cartoon_2d": {
       "ok": true,
-      "char_id": "father_arjun_35",
+      "char_id": "rish_father",
       "style": "cartoon_2d",
-      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\cartoon_2d\\father_arjun_35_cartoon_2d.blend",
-      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\cartoon_2d\\father_arjun_35_cartoon_2d.glb",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\cartoon_2d\\rish_father_cartoon_2d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\cartoon_2d\\rish_father_cartoon_2d.glb",
       "height_m": 1.847,
       "vertex_count_body": 19158,
       "rig_bones": 163,
@@ -207,14 +210,14 @@
         "shoes"
       ],
       "rendered_views": {
-        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\cartoon_2d\\renders\\front.png",
-        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\cartoon_2d\\renders\\side.png",
-        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\cartoon_2d\\renders\\back.png",
-        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\cartoon_2d\\renders\\three_quarter.png",
-        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\cartoon_2d\\renders\\full_body.png",
-        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\cartoon_2d\\renders\\face_closeup.png",
-        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\cartoon_2d\\renders\\expression_sheet.png",
-        "mouth_viseme_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\cartoon_2d\\renders\\mouth_viseme_sheet.png"
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\cartoon_2d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\cartoon_2d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\cartoon_2d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\cartoon_2d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\cartoon_2d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\cartoon_2d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\cartoon_2d\\renders\\expression_sheet.png",
+        "mouth_viseme_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\cartoon_2d\\renders\\mouth_viseme_sheet.png"
       },
       "expression_frames": [],
       "viseme_frames": [],
@@ -222,10 +225,10 @@
     },
     "clay_3d": {
       "ok": true,
-      "char_id": "father_arjun_35",
+      "char_id": "rish_father",
       "style": "clay_3d",
-      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\clay_3d\\father_arjun_35_clay_3d.blend",
-      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\clay_3d\\father_arjun_35_clay_3d.glb",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\clay_3d\\rish_father_clay_3d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\clay_3d\\rish_father_clay_3d.glb",
       "height_m": 1.842,
       "vertex_count_body": 19158,
       "rig_bones": 163,
@@ -262,24 +265,24 @@
         "shoes"
       ],
       "rendered_views": {
-        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\clay_3d\\renders\\front.png",
-        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\clay_3d\\renders\\side.png",
-        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\clay_3d\\renders\\back.png",
-        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\clay_3d\\renders\\three_quarter.png",
-        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\clay_3d\\renders\\full_body.png",
-        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\clay_3d\\renders\\face_closeup.png",
-        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\clay_3d\\renders\\expression_sheet.png"
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\clay_3d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\clay_3d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\clay_3d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\clay_3d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\clay_3d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\clay_3d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\clay_3d\\renders\\expression_sheet.png"
       },
       "expression_frames": [],
       "viseme_frames": [],
-      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\clay_3d\\renders\\turntable.mp4"
+      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\clay_3d\\renders\\turntable.mp4"
     },
     "stylised_3d": {
       "ok": true,
-      "char_id": "father_arjun_35",
+      "char_id": "rish_father",
       "style": "stylised_3d",
-      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\stylised_3d\\father_arjun_35_stylised_3d.blend",
-      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\stylised_3d\\father_arjun_35_stylised_3d.glb",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\stylised_3d\\rish_father_stylised_3d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\stylised_3d\\rish_father_stylised_3d.glb",
       "height_m": 1.852,
       "vertex_count_body": 19158,
       "rig_bones": 163,
@@ -316,17 +319,17 @@
         "shoes"
       ],
       "rendered_views": {
-        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\stylised_3d\\renders\\front.png",
-        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\stylised_3d\\renders\\side.png",
-        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\stylised_3d\\renders\\back.png",
-        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\stylised_3d\\renders\\three_quarter.png",
-        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\stylised_3d\\renders\\full_body.png",
-        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\stylised_3d\\renders\\face_closeup.png",
-        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\stylised_3d\\renders\\expression_sheet.png"
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\stylised_3d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\stylised_3d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\stylised_3d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\stylised_3d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\stylised_3d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\stylised_3d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\stylised_3d\\renders\\expression_sheet.png"
       },
       "expression_frames": [],
       "viseme_frames": [],
-      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\father_arjun_35\\stylised_3d\\renders\\turntable.mp4"
+      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\rish_father\\stylised_3d\\renders\\turntable.mp4"
     }
   },
   "license_info": {
@@ -348,5 +351,5 @@
     "interact": true,
     "facial_lip_sync": true
   },
-  "updated_at": "2026-12-29T11:54:14.862948+00:00"
+  "updated_at": "2026-12-29T12:14:39.821406+00:00"
 }

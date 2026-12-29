@@ -1,9 +1,12 @@
 {
-  "char_id": "son_aarav_02",
+  "char_id": "ved_son",
   "spec": {
-    "char_id": "son_aarav_02",
-    "name": "Aarav",
-    "display_name": "Aarav (Indian Boy, 2, Autistic)",
+    "char_id": "ved_son",
+    "name": "Ved",
+    "display_name": "Ved (Indian Boy, 2, Autistic)",
+    "previous_ids": [
+      "son_aarav_02"
+    ],
     "archetype": "indian_toddler_boy",
     "age_years": 2,
     "height_m": 0.88,
@@ -12,7 +15,7 @@
     "hair": "Soft dark black wavy toddler hair with gentle side tuft",
     "facial_features": "Natural 2-year-old toddler proportions, warm expressive dark brown eyes, soft rosy cheeks, cute button nose, gentle ears",
     "clothing": "Cozy mustard-amber cotton t-shirt with small embroidered star, soft navy toddler joggers, little cream-and-teal sneakers",
-    "personality": "Curious, observant, affectionate, uniquely expressive \u2014 autistic identity represented respectfully with natural human features and zero stereotypes",
+    "personality": "Curious, observant, affectionate, uniquely expressive — autistic identity represented respectfully with natural human features and zero stereotypes",
     "respectful_representation_note": "No exaggerated or stereotypical facial features or behaviours. Natural, dignified, loving Indian toddler design matching real age-2 anatomy.",
     "voice_profile": {
       "preferred_gemini_voice": "Puck",
@@ -114,10 +117,10 @@
   "formats": {
     "realistic_3d": {
       "ok": true,
-      "char_id": "son_aarav_02",
+      "char_id": "ved_son",
       "style": "realistic_3d",
-      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\son_aarav_02_realistic_3d.blend",
-      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\son_aarav_02_realistic_3d.glb",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\realistic_3d\\ved_son_realistic_3d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\realistic_3d\\ved_son_realistic_3d.glb",
       "height_m": 0.641,
       "vertex_count_body": 19158,
       "rig_bones": 163,
@@ -154,24 +157,24 @@
         "shoes"
       ],
       "rendered_views": {
-        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\front.png",
-        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\side.png",
-        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\back.png",
-        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\three_quarter.png",
-        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\full_body.png",
-        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\face_closeup.png",
-        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\expression_sheet.png"
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\realistic_3d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\realistic_3d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\realistic_3d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\realistic_3d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\realistic_3d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\realistic_3d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\realistic_3d\\renders\\expression_sheet.png"
       },
       "expression_frames": [],
       "viseme_frames": [],
-      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\realistic_3d\\renders\\turntable.mp4"
+      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\realistic_3d\\renders\\turntable.mp4"
     },
     "cartoon_2d": {
       "ok": true,
-      "char_id": "son_aarav_02",
+      "char_id": "ved_son",
       "style": "cartoon_2d",
-      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\son_aarav_02_cartoon_2d.blend",
-      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\son_aarav_02_cartoon_2d.glb",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\cartoon_2d\\ved_son_cartoon_2d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\cartoon_2d\\ved_son_cartoon_2d.glb",
       "height_m": 0.647,
       "vertex_count_body": 19158,
       "rig_bones": 163,
@@ -208,14 +211,14 @@
         "shoes"
       ],
       "rendered_views": {
-        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\front.png",
-        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\side.png",
-        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\back.png",
-        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\three_quarter.png",
-        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\full_body.png",
-        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\face_closeup.png",
-        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\expression_sheet.png",
-        "mouth_viseme_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\cartoon_2d\\renders\\mouth_viseme_sheet.png"
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\cartoon_2d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\cartoon_2d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\cartoon_2d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\cartoon_2d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\cartoon_2d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\cartoon_2d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\cartoon_2d\\renders\\expression_sheet.png",
+        "mouth_viseme_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\cartoon_2d\\renders\\mouth_viseme_sheet.png"
       },
       "expression_frames": [],
       "viseme_frames": [],
@@ -223,10 +226,10 @@
     },
     "clay_3d": {
       "ok": true,
-      "char_id": "son_aarav_02",
+      "char_id": "ved_son",
       "style": "clay_3d",
-      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\son_aarav_02_clay_3d.blend",
-      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\son_aarav_02_clay_3d.glb",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\clay_3d\\ved_son_clay_3d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\clay_3d\\ved_son_clay_3d.glb",
       "height_m": 0.641,
       "vertex_count_body": 19158,
       "rig_bones": 163,
@@ -263,24 +266,24 @@
         "shoes"
       ],
       "rendered_views": {
-        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\front.png",
-        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\side.png",
-        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\back.png",
-        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\three_quarter.png",
-        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\full_body.png",
-        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\face_closeup.png",
-        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\expression_sheet.png"
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\clay_3d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\clay_3d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\clay_3d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\clay_3d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\clay_3d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\clay_3d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\clay_3d\\renders\\expression_sheet.png"
       },
       "expression_frames": [],
       "viseme_frames": [],
-      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\clay_3d\\renders\\turntable.mp4"
+      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\clay_3d\\renders\\turntable.mp4"
     },
     "stylised_3d": {
       "ok": true,
-      "char_id": "son_aarav_02",
+      "char_id": "ved_son",
       "style": "stylised_3d",
-      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\son_aarav_02_stylised_3d.blend",
-      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\son_aarav_02_stylised_3d.glb",
+      "blend_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\stylised_3d\\ved_son_stylised_3d.blend",
+      "glb_path": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\stylised_3d\\ved_son_stylised_3d.glb",
       "height_m": 0.648,
       "vertex_count_body": 19158,
       "rig_bones": 163,
@@ -317,17 +320,17 @@
         "shoes"
       ],
       "rendered_views": {
-        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\front.png",
-        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\side.png",
-        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\back.png",
-        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\three_quarter.png",
-        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\full_body.png",
-        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\face_closeup.png",
-        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\expression_sheet.png"
+        "front": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\stylised_3d\\renders\\front.png",
+        "side": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\stylised_3d\\renders\\side.png",
+        "back": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\stylised_3d\\renders\\back.png",
+        "three_quarter": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\stylised_3d\\renders\\three_quarter.png",
+        "full_body": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\stylised_3d\\renders\\full_body.png",
+        "face_closeup": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\stylised_3d\\renders\\face_closeup.png",
+        "expression_sheet": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\stylised_3d\\renders\\expression_sheet.png"
       },
       "expression_frames": [],
       "viseme_frames": [],
-      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\son_aarav_02\\stylised_3d\\renders\\turntable.mp4"
+      "turntable_mp4": "D:\\projects\\CreatorAIFactory\\storage\\character_library\\ved_son\\stylised_3d\\renders\\turntable.mp4"
     }
   },
   "license_info": {
@@ -349,5 +352,5 @@
     "interact": true,
     "facial_lip_sync": true
   },
-  "updated_at": "2026-12-29T11:58:57.254536+00:00"
+  "updated_at": "2026-12-29T12:14:39.992471+00:00"
 }

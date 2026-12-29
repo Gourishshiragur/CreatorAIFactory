@@ -1,8 +1,8 @@
 """Creator AI Factory — Permanent Reusable Character Library & 2D Layered Rig Builder.
 
 Manages two permanent Indian characters in four animation styles at strictly ₹0:
-  - `father_arjun_35` — Arjun (Indian father, ~35 years old)
-  - `son_aarav_02`    — Aarav (Indian toddler boy, ~2 years old, autistic — respectfully depicted)
+  - `rish_father` — Rish (Indian father, ~35 years old)
+  - `ved_son`     — Ved (Indian toddler boy, ~2 years old, autistic — respectfully depicted)
 
 Reuses existing SQLite `CharacterProfile` table and stores all permanent assets inside
 `storage/character_library/{char_id}/{realistic_3d|stylised_3d|clay_3d|cartoon_2d}/`.
@@ -30,10 +30,11 @@ def character_library_root() -> Path:
 
 
 CHARACTER_SPECS: dict[str, dict[str, Any]] = {
-    "father_arjun_35": {
-        "char_id": "father_arjun_35",
-        "name": "Arjun",
-        "display_name": "Arjun (Indian Father, 35)",
+    "rish_father": {
+        "char_id": "rish_father",
+        "name": "Rish",
+        "display_name": "Rish (Indian Father, 35)",
+        "previous_ids": ["father_arjun_35"],
         "archetype": "indian_father_adult",
         "age_years": 35,
         "height_m": 1.76,
@@ -68,10 +69,11 @@ CHARACTER_SPECS: dict[str, dict[str, Any]] = {
             "is_toddler": False,
         },
     },
-    "son_aarav_02": {
-        "char_id": "son_aarav_02",
-        "name": "Aarav",
-        "display_name": "Aarav (Indian Boy, 2, Autistic)",
+    "ved_son": {
+        "char_id": "ved_son",
+        "name": "Ved",
+        "display_name": "Ved (Indian Boy, 2, Autistic)",
+        "previous_ids": ["son_aarav_02"],
         "archetype": "indian_toddler_boy",
         "age_years": 2,
         "height_m": 0.88,
