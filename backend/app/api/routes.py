@@ -2206,6 +2206,65 @@ def build_production_bible_endpoint(project_id: str, body: dict[str, Any] | None
     }
 
 
+@router.get("/resources/hybrid-compute-matrix")
+def get_hybrid_compute_matrix_endpoint(live_probe: bool = False, db: Session = Depends(get_db)):
+    """Honest local + external free compute status, job queue breakdown & ₹0 spend guarantee."""
+    from app.services.hybrid_compute_adapter import evaluate_hybrid_compute_matrix
+    return evaluate_hybrid_compute_matrix(db, live_probe=live_probe)
+
+
+@router.post("/jobs/enqueue-hybrid")
+def enqueue_hybrid_job_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    """Idempotent compute-aware job enqueue (duplicate-proof, never silently downgrades!)."""
+    from app.services.hybrid_compute_adapter import select_compute_and_enqueue_job
+    pid = str(body.get("project_id") or "").strip()
+    if not pid:
+        raise HTTPException(status_code=400, detail="project_id is required.")
+    res = select_compute_and_enqueue_job(
+        db=db,
+        project_id=pid,
+        job_type=str(body.get("job_type") or "ai_video"),
+        prompt_text=str(body.get("prompt_text") or ""),
+        estimated_vram_gb=float(body.get("estimated_vram_gb") or 8.0),
+        requested_duration_sec=float(body.get("requested_duration_sec") or 180.0),
+        allow_local_fallback=bool(body.get("allow_local_fallback", False)),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Enqueue failed."))
+    return res
+
+
+@router.post("/jobs/resume-waiting")
+def resume_waiting_jobs_endpoint(db: Session = Depends(get_db)):
+    from app.services.hybrid_compute_adapter import resume_eligible_waiting_jobs
+    return resume_eligible_waiting_jobs(db)
+
+
+@router.post("/assets/return-external")
+def return_external_asset_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    """External asset -> atomic download/copy -> size & SHA-256 -> FFprobe -> persistent MediaAsset DB."""
+    from app.services.hybrid_compute_adapter import return_and_verify_external_asset
+    pid = str(body.get("project_id") or "").strip()
+    src = str(body.get("source_path_or_url") or "").strip()
+    if not pid or not src:
+        raise HTTPException(status_code=400, detail="project_id and source_path_or_url are required.")
+    res = return_and_verify_external_asset(
+        db=db,
+        project_id=pid,
+        source_path_or_url=src,
+        title=str(body.get("title") or "Returned External Asset"),
+        provider=str(body.get("provider") or "external_free_gpu"),
+        model_name=str(body.get("model_name") or ""),
+        license_type=str(body.get("license_type") or "open_weights"),
+        asset_type=str(body.get("asset_type") or "video"),
+        asset_role=str(body.get("asset_role") or "final"),
+        job_id=str(body.get("job_id") or "") or None,
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Asset return failed."))
+    return res
+
+
 @router.post("/audio/mix-four-bus")
 def mix_four_bus_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
     from app.services.production_script import check_audio_quality

@@ -210,4 +210,8 @@ export const api = {
   auditInstallScript: (script: string) => req<any>('/filmmaking/models/audit-install', { method: 'POST', body: JSON.stringify({ script }) }),
   benchmarkHindiVoices: (body: any = {}) => req<any>('/filmmaking/voice/benchmark', { method: 'POST', body: JSON.stringify(body) }),
   buildProductionBible: (projectId: string, body: any = {}) => req<any>(`/projects/${projectId}/production-bible`, { method: 'POST', body: JSON.stringify(body) }),
+  hybridComputeMatrix: (liveProbe = false) => req<any>(`/resources/hybrid-compute-matrix?live_probe=${liveProbe}`),
+  resumeWaitingJobs: () => req<any>('/jobs/resume-waiting', { method: 'POST' }),
+  enqueueHybridJob: (body: any) => req<any>('/jobs/enqueue-hybrid', { method: 'POST', body: JSON.stringify(body) }),
+  returnExternalAsset: (body: any) => req<any>('/assets/return-external', { method: 'POST', body: JSON.stringify(body) }),
 };

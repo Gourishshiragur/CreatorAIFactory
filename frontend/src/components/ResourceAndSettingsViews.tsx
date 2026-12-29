@@ -10,19 +10,23 @@ export function ResourceManagerView() {
   const [hybridBench, setHybridBench] = useState<any>(null);
   const [hybridStatus, setHybridStatus] = useState<any>(null);
   const [adaptive, setAdaptive] = useState<any>(null);
+  const [computeMatrix, setComputeMatrix] = useState<any>(null);
+  const [filmModels, setFilmModels] = useState<any>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (refresh = false) => {
     setBusy(true);
     try {
-      const [r, t, tr, hb, hs, ad] = await Promise.all([
+      const [r, t, tr, hb, hs, ad, cm, fm] = await Promise.all([
         api.resources(),
         api.animationStatus(refresh),
         api.tools(),
         api.hybridBenchmark(refresh).catch(() => null),
         api.hybridStatus(refresh).catch(() => null),
         api.adaptiveDecision({ job_type: 'full_production', animation_mode: 'auto_best_quality', duration_sec: 120, live_probe: refresh }).catch(() => null),
+        api.hybridComputeMatrix(refresh).catch(() => null),
+        api.filmmakingModels().catch(() => null),
       ]);
       setRes(r);
       setTools(t);
@@ -30,6 +34,8 @@ export function ResourceManagerView() {
       if (hb) setHybridBench(hb);
       if (hs) setHybridStatus(hs);
       if (ad) setAdaptive(ad);
+      if (cm) setComputeMatrix(cm);
+      if (fm) setFilmModels(fm);
     } catch (e: any) {
       setMsg(e?.message || 'Unable to load hardware & tool diagnostics.');
     } finally {
@@ -242,6 +248,80 @@ export function ResourceManagerView() {
                         {c.status_label}
                       </span>
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {computeMatrix && (
+        <div className="card mt">
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <h3>Hybrid Compute Matrix &amp; Job Queue (₹{Number(computeMatrix.zero_budget_policy?.actual_cost_inr || 0).toFixed(2)} Actual Spend)</h3>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <button className="btn sm" disabled={busy} onClick={async () => {
+                setBusy(true);
+                try {
+                  const r = await api.resumeWaitingJobs();
+                  setMsg(`Resumed ${r.resumed_count} waiting job(s) (${r.still_waiting_count} still waiting for free GPU).`);
+                  await load(true);
+                } catch (e: any) { setMsg(e?.message || 'Resume failed.'); } finally { setBusy(false); }
+              }}>Resume Eligible Jobs</button>
+              <button className="btn sm" disabled={busy} onClick={async () => {
+                setBusy(true);
+                try {
+                  const b = await api.benchmarkHindiVoices({ try_gemini: true });
+                  setMsg(`Hindi voice benchmark done — winner: ${b.winner_by_availability || 'none'} (${(b.results || []).length} tested).`);
+                } catch (e: any) { setMsg(e?.message || 'Voice benchmark failed.'); } finally { setBusy(false); }
+              }}>Benchmark Hindi Voices</button>
+            </div>
+          </div>
+          <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {Object.entries(computeMatrix.job_queue_summary || {}).map(([lbl, cnt]: [string, any]) => (
+              <span key={lbl} className={`badge ${lbl === 'COMPLETED' ? 'ok' : (lbl === 'FAILED' ? 'danger' : (lbl === 'RUNNING' ? 'info' : 'warn'))}`}>
+                {lbl}: {cnt}
+              </span>
+            ))}
+          </div>
+          <div className="table-wrap mt">
+            <table>
+              <thead><tr><th>External Provider</th><th>GPU / Limits</th><th>Card?</th><th>Cost</th><th>Status</th></tr></thead>
+              <tbody>
+                {(computeMatrix.external_compute_providers || []).map((p: any) => (
+                  <tr key={p.id}>
+                    <td><strong>{p.name}</strong><div className="muted" style={{ fontSize: 11 }}>{p.last_message || p.error || (p.configured ? 'Configured' : 'Not configured')}</div></td>
+                    <td className="muted" style={{ fontSize: 11.5 }}>{p.gpu_type}<div style={{ fontSize: 10.5 }}>{p.limits}</div></td>
+                    <td>{p.card_required ? <span className="badge danger">Required</span> : <span className="badge ok">No</span>}</td>
+                    <td><strong>₹{Number(p.cost_inr || 0).toFixed(0)}</strong></td>
+                    <td><span className={`badge ${p.status === 'READY' ? 'ok' : (p.status === 'UNAVAILABLE' ? 'danger' : 'warn')}`}>{p.status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {filmModels?.models && (
+        <div className="card mt">
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <h3>2026 Filmmaking Model Registry ({filmModels.models.length} Evaluated · i5-8350U / 16GB / UHD 620)</h3>
+            <span className="badge ok">Researched: {filmModels.research_date}</span>
+          </div>
+          <div className="table-wrap mt">
+            <table>
+              <thead><tr><th>Model</th><th>Domain</th><th>Size / VRAM</th><th>License</th><th>Laptop Fit</th><th>Status</th></tr></thead>
+              <tbody>
+                {filmModels.models.map((m: any) => (
+                  <tr key={m.key}>
+                    <td><strong>{m.name}</strong><div className="muted" style={{ fontSize: 11 }}>{m.notes}</div></td>
+                    <td className="muted" style={{ fontSize: 11 }}>{m.domain}</td>
+                    <td className="muted" style={{ fontSize: 11.5 }}>{m.model_size_gb} GB / {m.vram_required_gb} GB VRAM</td>
+                    <td className="muted" style={{ fontSize: 11 }}>{m.license}</td>
+                    <td><span className={`badge ${m.laptop_fit === 'LOCAL_CPU_OK' ? 'ok' : (m.laptop_fit === 'HIGH_VRAM_ENTERPRISE_ONLY' ? 'danger' : 'warn')}`}>{m.laptop_fit}</span></td>
+                    <td className="muted" style={{ fontSize: 11 }}>{m.readiness}</td>
                   </tr>
                 ))}
               </tbody>

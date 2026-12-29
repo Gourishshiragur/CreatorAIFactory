@@ -53,6 +53,7 @@ storage/assets/*
 !storage/assets/.gitkeep
 storage/cache/*
 storage/research_cache/*
+storage/benchmarks/*
 storage/archive/*
 storage/models/*
 !storage/models/.gitkeep
