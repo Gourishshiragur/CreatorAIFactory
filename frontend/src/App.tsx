@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
@@ -123,7 +123,27 @@ export default function App() {
   const [backendOk, setBackendOk] = useState<boolean>(false);
   const [connError, setConnError] = useState<string>('');
   const [ytConnected, setYtConnected] = useState<boolean>(false);
-  const [readyNotice, setReadyNotice] = useState<{ id: string; title: string; url: string } | null>(null);
+  const [readyNotice, setReadyNotice] = useState<{ id: string; title: string; url: string; durationSec: number } | null>(null);
+
+  const readDismissedIds = (): Set<string> => {
+    const out = new Set<string>();
+    for (const store of [localStorage, sessionStorage]) {
+      try {
+        const raw = JSON.parse(store.getItem('caif_seen_ready_videos') || '[]');
+        if (Array.isArray(raw)) raw.forEach((id) => { if (typeof id === 'string') out.add(id); });
+      } catch { /* ignore storage errors */ }
+    }
+    return out;
+  };
+  const dismissedIdsRef = useRef<Set<string>>(readDismissedIds());
+
+  const persistDismissedId = (id: string) => {
+    dismissedIdsRef.current.add(id);
+    const list = Array.from(dismissedIdsRef.current).slice(-100);
+    for (const store of [localStorage, sessionStorage]) {
+      try { store.setItem('caif_seen_ready_videos', JSON.stringify(list)); } catch { /* ignore */ }
+    }
+  };
 
   const loadCore = useCallback(async () => {
     try {
@@ -138,13 +158,26 @@ export default function App() {
       setLanguages(cat.languages || []);
       const ytAcct = (pub?.accounts || []).find((a: any) => a.platform === 'youtube' && a.status === 'connected');
       setYtConnected(Boolean(ytAcct));
-      const readyProj = (ov?.recent_projects || []).find((p: any) => Boolean(p.final_video_url));
+      const seen = readDismissedIds();
+      seen.forEach((id) => dismissedIdsRef.current.add(id));
+      const readyProj = (ov?.recent_projects || []).find((p: any) => (
+        p.status === 'ready_to_publish'
+        && p.raw_db_status !== 'archived'
+        && !p.is_test_run
+        && Boolean(p.final_video_url)
+        && Number(p.final_video_duration_sec || 0) >= 45
+        && Number(p.jobs_count || 0) > 0
+        && !dismissedIdsRef.current.has(p.id)
+      ));
       if (readyProj) {
-        let seen: string[] = [];
-        try { seen = JSON.parse(localStorage.getItem('caif_seen_ready_videos') || '[]'); } catch { seen = []; }
-        if (!seen.includes(readyProj.id)) {
-          setReadyNotice({ id: readyProj.id, title: readyProj.title, url: readyProj.final_video_url });
-        }
+        setReadyNotice({
+          id: readyProj.id,
+          title: readyProj.title,
+          url: readyProj.final_video_url,
+          durationSec: Number(readyProj.final_video_duration_sec || 0),
+        });
+      } else {
+        setReadyNotice(null);
       }
       setBackendOk(true);
       setConnError('');
@@ -155,12 +188,7 @@ export default function App() {
   }, []);
 
   const dismissNotice = () => {
-    if (readyNotice) {
-      try {
-        const seen: string[] = JSON.parse(localStorage.getItem('caif_seen_ready_videos') || '[]');
-        if (!seen.includes(readyNotice.id)) localStorage.setItem('caif_seen_ready_videos', JSON.stringify([...seen, readyNotice.id].slice(-50)));
-      } catch { /* ignore */ }
-    }
+    if (readyNotice) persistDismissedId(readyNotice.id);
     setReadyNotice(null);
   };
 
@@ -274,10 +302,11 @@ export default function App() {
             </div>
           )}
 
-          {readyNotice && (
+          {tab === 'overview' && readyNotice && (
             <div className="alert ok mb" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div>
                 <strong>Video Ready:</strong> <span>"{readyNotice.title}"</span>
+                {readyNotice.durationSec > 0 && <span className="muted"> ({Math.floor(readyNotice.durationSec / 60)}m {Math.round(readyNotice.durationSec % 60)}s)</span>}
                 <span className="muted"> — {ytConnected ? 'Ready for private-first review & publish.' : 'Open Publishing to review and complete OAuth when ready.'}</span>
               </div>
               <div className="row" style={{ gap: 6 }}>

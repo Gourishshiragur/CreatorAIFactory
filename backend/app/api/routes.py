@@ -407,15 +407,24 @@ def overview(db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
     projects = (
         db.query(ContentProject)
-        .filter(ContentProject.status != "archived")
+        .filter(ContentProject.status.notin_(("archived", "rejected_cleaned_up")))
         .order_by(ContentProject.final_video_asset_id.isnot(None).desc(), ContentProject.updated_at.desc())
         .limit(6)
         .all()
     )
-    ready_videos_count = (
+    active_video_assets = (
         db.query(MediaAsset)
-        .filter(MediaAsset.asset_type == "video", MediaAsset.asset_role != "archived")
-        .count()
+        .join(ContentProject, MediaAsset.project_id == ContentProject.id)
+        .filter(
+            MediaAsset.asset_type == "video",
+            MediaAsset.asset_role == "final",
+            ContentProject.status.notin_(("archived", "rejected_cleaned_up")),
+        )
+        .all()
+    )
+    ready_videos_count = sum(
+        1 for a in active_video_assets
+        if a.file_path and Path(a.file_path).is_file() and int(a.size_bytes or 0) > 0
     )
     jobs_by_status: dict[str, int] = {}
     for j in db.query(ProductionJob).all():
@@ -443,7 +452,7 @@ def overview(db: Session = Depends(get_db)):
         },
         "zero_budget_mode": cfg.caif_zero_budget_mode,
         "kpis": {
-            "projects_total": db.query(ContentProject).filter(ContentProject.status != "archived").count(),
+            "projects_total": db.query(ContentProject).filter(ContentProject.status.notin_(("archived", "rejected_cleaned_up"))).count(),
             "ready_videos_count": ready_videos_count,
             "jobs_pending": jobs_by_status.get("pending", 0),
             "jobs_running": jobs_by_status.get("running", 0),

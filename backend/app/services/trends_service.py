@@ -1053,7 +1053,13 @@ class TrendDiscoveryService:
                 qa_map[q.project_id] = q
         video_assets = (
             db.query(MediaAsset)
-            .filter(MediaAsset.workspace_id == workspace_id, MediaAsset.asset_type == "video", MediaAsset.asset_role != "archived")
+            .join(ContentProject, MediaAsset.project_id == ContentProject.id)
+            .filter(
+                MediaAsset.workspace_id == workspace_id,
+                MediaAsset.asset_type == "video",
+                MediaAsset.asset_role == "final",
+                ContentProject.status.notin_(("archived", "rejected_cleaned_up")),
+            )
             .order_by(MediaAsset.created_at.desc())
             .limit(15)
             .all()

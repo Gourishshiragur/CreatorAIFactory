@@ -55,7 +55,8 @@ export function OverviewView({ overview, onNavigate, onRefresh }: { overview: Ov
   const prettyStatus = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
   const pubRecords: any[] = pubSummary?.records || [];
-  const readyForReview = pubRecords.filter((x) => x.approval_status === 'pending_approval' || (!x.approval_status && ['staged', 'export_pack_ready', 'pending_approval'].includes(x.publish_status || x.status))).length;
+  const activePubRecords = pubRecords.filter((x) => Boolean(x.video_url));
+  const readyForReview = activePubRecords.filter((x) => x.approval_status === 'pending_approval' || (!x.approval_status && ['staged', 'export_pack_ready', 'pending_approval'].includes(x.publish_status || x.status))).length;
   const approvedCount = pubRecords.filter((x) => x.approval_status === 'approved').length;
   const publishedCount = pubRecords.filter((x) => x.publish_status === 'published' || x.status === 'published').length;
   const failedJobs = Number(k.jobs_failed ?? 0);
