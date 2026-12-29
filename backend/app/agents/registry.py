@@ -782,6 +782,7 @@ class AIVideoGenerationAgent(BaseAgent):
         clips_out: list[dict[str, Any]] = []
         max_scenes = int(payload.get("max_cloud_scenes") or len(pack["scenes"]))
         colab_url = (cfg.colab_video_api_url or "").strip()
+        hf_zerogpu_capped = False
 
         for sc in pack["scenes"][:max_scenes]:
             sidx = int(sc["scene_index"])
@@ -791,29 +792,39 @@ class AIVideoGenerationAgent(BaseAgent):
             out_mp4 = out_dir / f"scene_{sidx:02d}.mp4"
             clip_dur = min(6.0, max(2.5, float(sc.get("duration_sec") or 3.5)))
             ref_img = ref_paths[(sidx - 1) % len(ref_paths)] if ref_paths else None
-            if colab_url:
-                res = adapter.generate_via_colab_endpoint(
-                    prompt=sc["prompt"], output_mp4=out_mp4, duration_sec=clip_dur,
-                    width=w, height=h, seed=sc["seed"], negative_prompt=sc["negative_prompt"],
-                    reference_image_path=ref_img, endpoint_override=colab_url,
-                )
-            else:
-                res = adapter.generate_via_hf_zerogpu(
-                    prompt=sc["prompt"], output_mp4=out_mp4, duration_sec=clip_dur,
-                    width=w, height=h, seed=sc["seed"], negative_prompt=sc["negative_prompt"],
-                    reference_image_path=ref_img,
-                )
+            res = adapter.generate_with_free_fallback_chain(
+                prompt=sc["prompt"],
+                output_mp4=out_mp4,
+                duration_sec=clip_dur,
+                width=w,
+                height=h,
+                seed=sc["seed"],
+                negative_prompt=sc["negative_prompt"],
+                reference_image_path=ref_img,
+                endpoint_override=colab_url,
+                db=ctx.db,
+                skip_hf_zerogpu=hf_zerogpu_capped,
+            )
+            hf_zerogpu_capped = bool(res.get("hf_zerogpu_capped", hf_zerogpu_capped))
             if not res.get("ok"):
                 ctx.state["scene_clips"] = clips_out
-                is_quota = res.get("status") == "quota_exceeded"
+                is_quota = res.get("status") in ("quota_exceeded", "all_free_providers_exhausted")
+                tried = [a.get("provider", "") for a in (res.get("attempts") or []) if a.get("provider")]
                 return AgentResult(
                     False,
-                    {"rendered_scenes": len(clips_out), "total_scenes": min(max_scenes, len(pack["scenes"])), "clips": clips_out, "last_error": res.get("error", "")},
+                    {
+                        "rendered_scenes": len(clips_out),
+                        "total_scenes": min(max_scenes, len(pack["scenes"])),
+                        "clips": clips_out,
+                        "attempts": res.get("attempts") or [],
+                        "next_free_options": res.get("next_free_options") or [],
+                        "last_error": res.get("error", ""),
+                    },
                     "api_external",
-                    res.get("provider", "hf_zerogpu_video"),
-                    ["hf_zerogpu_video" if not colab_url else "colab_open_video"],
+                    res.get("provider", "free_fallback_chain"),
+                    tried or ["free_fallback_chain"],
                     (
-                        f"Rendered {len(clips_out)}/{min(max_scenes, len(pack['scenes']))} scenes; free GPU quota reached. Job queued to resume automatically without paid fallback."
+                        f"Rendered {len(clips_out)}/{min(max_scenes, len(pack['scenes']))} scenes; tried all configured ₹0 free video providers without paid fallback."
                         if is_quota
                         else f"Scene {sidx} generation failed: {res.get('error', '')[:220]}"
                     ),

@@ -882,8 +882,14 @@ def cloud_video_prompt_pack(body: dict[str, Any], db: Session = Depends(get_db))
     )
 
 
+@router.get("/providers/cloud-video/free-chain")
+def cloud_video_free_chain(prefer_i2v: bool = True, db: Session = Depends(get_db)):
+    """Return the live ordered ₹0 multi-provider video chain + hard-blocked paid APIs."""
+    return CloudVideoAdapter().list_free_fallback_chain(db=db, prefer_i2v=prefer_i2v)
+
+
 @router.post("/providers/cloud-video/generate-clip")
-def cloud_video_generate_clip(body: dict[str, Any]):
+def cloud_video_generate_clip(body: dict[str, Any], db: Session = Depends(get_db)):
     cfg = get_settings()
     prompt = str(body.get("prompt") or "").strip()
     if not prompt:
@@ -893,19 +899,19 @@ def cloud_video_generate_clip(body: dict[str, Any]):
     ref = Path(str(body["reference_image_path"])) if body.get("reference_image_path") else None
     adapter = CloudVideoAdapter()
     endpoint = str(body.get("endpoint_url") or cfg.colab_video_api_url or "").strip()
-    if endpoint:
-        res = adapter.generate_via_colab_endpoint(
-            prompt=prompt, output_mp4=out_mp4, duration_sec=float(body.get("duration_sec") or 3.0),
-            width=int(body.get("width") or 768), height=int(body.get("height") or 480),
-            fps=int(body.get("fps") or 16), seed=int(body.get("seed") or 42),
-            reference_image_path=ref, endpoint_override=endpoint,
-        )
-    else:
-        res = adapter.generate_via_hf_zerogpu(
-            prompt=prompt, output_mp4=out_mp4, duration_sec=float(body.get("duration_sec") or 3.0),
-            width=int(body.get("width") or 768), height=int(body.get("height") or 480),
-            seed=int(body.get("seed") or 42), reference_image_path=ref,
-        )
+    res = adapter.generate_with_free_fallback_chain(
+        prompt=prompt,
+        output_mp4=out_mp4,
+        duration_sec=float(body.get("duration_sec") or 3.0),
+        width=int(body.get("width") or 768),
+        height=int(body.get("height") or 480),
+        seed=int(body.get("seed") or 42),
+        reference_image_path=ref,
+        camera_lora=str(body.get("camera_lora") or "Zoom In"),
+        endpoint_override=endpoint,
+        space_id=str(body.get("space_id") or ""),
+        db=db,
+    )
     if res.get("ok"):
         res["video_url"] = f"/media/video/{out_name}"
     return res
