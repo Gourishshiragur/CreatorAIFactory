@@ -220,7 +220,19 @@ def run_dynamic_internet_research(
     clean_topic = (topic or "").strip()
     detected = detect_requested_style(clean_topic, explicit_mode=style_mode)
     resolved_style = detected["style_mode"]
-    resolved_cat = (category or "").strip().lower() or "horror"
+    resolved_cat = (category or "").strip().lower()
+    if not resolved_cat:
+        low_t = clean_topic.lower()
+        if any(k in low_t for k in ("kid", "rhyme", "nursery", "poem", "song")):
+            resolved_cat = "kids_animated_songs"
+        elif any(k in low_t for k in ("sql", "spark", "pyspark", "databricks", "azure", "adf", "delta", "kafka", "etl", "python", "rag", "mcp", "langgraph")):
+            resolved_cat = "data_engineering"
+        elif any(k in low_t for k in ("ghost", "horror", "bhoot", "platform", "haunted", "thriller", "scary", "midnight", "2:17")):
+            resolved_cat = "horror"
+        elif any(k in low_t for k in ("father", "mother", "autism", "tear", "emotional", "struggle", "job", "motivation", "heartwarming", "पिता", "माँ", "आँसू", "बेटा")):
+            resolved_cat = "motivational"
+        else:
+            resolved_cat = "documentary"
     grammar = build_viral_cinematic_grammar(resolved_cat, resolved_style, clean_topic)
     queries = _search_queries_for(resolved_cat, resolved_style, language)
 
