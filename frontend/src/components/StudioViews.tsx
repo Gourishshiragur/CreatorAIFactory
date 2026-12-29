@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from '../api';
+import { CharactersGalleryPanel } from './CharactersGalleryPanel';
 import type { AgentInfo, AssetInfo, CategoryInfo, JobInfo, OverviewData, Project, ProviderInfo, TabId } from '../types';
 
 const statusBadge = (s: string) => {
@@ -1615,6 +1616,7 @@ export function PublishingView() {
   const [data, setData] = useState<any>(null);
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [showAllQueue, setShowAllQueue] = useState(false);
   const [selectedAssetId, setSelectedAssetId] = useState('');
   const [selectedRecId, setSelectedRecId] = useState('');
   const load = useCallback(async () => { setData(await api.publishing()); }, []);
@@ -1972,13 +1974,20 @@ export function PublishingView() {
       </div>
 
       <div className="card mt">
-        <h3>Publishing Queue &amp; History ({data.records.length})</h3>
-        {data.records.length === 0 ? <p className="muted">No staged uploads yet. Watch a video above and click &quot;Stage for YouTube (Private)&quot;.</p> : (
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+          <h3 style={{ margin: 0 }}>
+            Publishing Queue &amp; History ({showAllQueue ? data.records.length : data.records.filter((x: any) => Boolean(x.video_url)).length})
+          </h3>
+          <button className="btn sm" onClick={() => setShowAllQueue((v) => !v)}>
+            {showAllQueue ? 'Show Final Available Only' : `Show All Incl. Archived/Tests (${data.records.length})`}
+          </button>
+        </div>
+        {(showAllQueue ? data.records : data.records.filter((x: any) => Boolean(x.video_url))).length === 0 ? <p className="muted">No active final videos staged yet. Watch a video above and click &quot;Stage for YouTube (Private)&quot;.</p> : (
           <div className="table-wrap">
             <table>
               <thead><tr><th>Title</th><th>Preview</th><th>Platform</th><th>Privacy</th><th>Approval</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>
-                {data.records.map((r: any) => (
+                {(showAllQueue ? data.records : data.records.filter((x: any) => Boolean(x.video_url))).map((r: any) => (
                   <tr key={r.id}>
                     <td><strong>{r.title}</strong>{r.external_url && <div><a href={r.external_url} target="_blank" rel="noreferrer">{r.external_url}</a></div>}{r.error_message && <div className="muted" style={{ color: '#fb7185' }}>{r.error_message}</div>}</td>
                     <td>
@@ -2361,11 +2370,12 @@ export function LibraryView() {
   const [audit, setAudit] = useState<any>(null);
   const [archived, setArchived] = useState<any[]>([]);
   const [showArchive, setShowArchive] = useState(false);
+  const [showCharacters, setShowCharacters] = useState(false);
   const [showProjSummary, setShowProjSummary] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [cleanupMsg, setCleanupMsg] = useState('');
   const [filter, setFilter] = useState('video');
-  const [roleFilter, setRoleFilter] = useState('');
+  const [roleFilter, setRoleFilter] = useState('final');
 
   const load = useCallback(async () => {
     const [r, p, aud, arc] = await Promise.all([
@@ -2441,6 +2451,12 @@ export function LibraryView() {
             </div>
           </div>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <button
+              className={`btn ${showCharacters ? 'primary' : ''}`}
+              onClick={() => setShowCharacters((v) => !v)}
+            >
+              {showCharacters ? 'Hide Characters' : 'Characters (Rish & Ved)'}
+            </button>
             <button className="btn" onClick={() => setShowArchive((v) => !v)}>
               {showArchive ? 'Hide Archive' : `Archive (${counts.archived_videos ?? archived.length})`}
             </button>
@@ -2482,6 +2498,12 @@ export function LibraryView() {
       </div>
 
       {/* Recoverable Archive Panel */}
+      {showCharacters && (
+        <div className="mb">
+          <CharactersGalleryPanel onOpenArchive={() => { setShowArchive(true); setShowCharacters(false); }} />
+        </div>
+      )}
+
       {showArchive && (
         <div className="card mb">
           <h3>Recoverable Cleanup Archive ({archived.length})</h3>
