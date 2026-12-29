@@ -3610,6 +3610,65 @@ def academy_real_incidents(limit: int = Query(20, ge=1, le=50), db: Session = De
     return list_real_production_incidents(db, limit=limit)
 
 
+@router.get("/academy/workbench/job/{job_id}")
+def academy_workbench_job(job_id: str, db: Session = Depends(get_db)):
+    from app.services.academy_workbench import get_job_workbench_data
+    res = get_job_workbench_data(db, job_id=job_id)
+    if not res:
+        raise HTTPException(status_code=404, detail="Production job not found")
+    return res
+
+
+@router.post("/academy/workbench/run-sql")
+def academy_workbench_run_sql(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_workbench import run_live_diagnostic_sql
+    return run_live_diagnostic_sql(db, str(body.get("query") or ""))
+
+
+@router.post("/academy/workbench/replays")
+def academy_workbench_create_replay(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_workbench import create_isolated_replay
+    res = create_isolated_replay(db, str(body.get("job_id") or ""), str(body.get("focus_stage") or ""))
+    if not res.get("ok"):
+        raise HTTPException(status_code=int(res.get("status_code") or 400), detail=res.get("error", "Cannot create replay"))
+    return res
+
+
+@router.post("/academy/workbench/replays/{replay_id}/diagnose")
+def academy_workbench_diagnose(replay_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_workbench import submit_independent_diagnosis
+    res = submit_independent_diagnosis(
+        db, replay_id, str(body.get("diagnosis_text") or ""), bool(body.get("reveal_solution", True)),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Diagnosis error"))
+    return res
+
+
+@router.post("/academy/workbench/replays/{replay_id}/execute")
+def academy_workbench_execute_replay(replay_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_workbench import execute_isolated_replay
+    res = execute_isolated_replay(db, replay_id, str(body.get("custom_code") or ""), str(body.get("test_code") or ""))
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Replay execution error"))
+    return res
+
+
+@router.get("/academy/workbench/replays/{replay_id}/proposal")
+def academy_workbench_proposal(replay_id: str, db: Session = Depends(get_db)):
+    from app.services.academy_workbench import export_fix_proposal
+    res = export_fix_proposal(db, replay_id)
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Replay not found"))
+    return res
+
+
+@router.get("/academy/engineering-evaluation")
+def academy_engineering_evaluation(db: Session = Depends(get_db)):
+    from app.services.academy_workbench import get_engineering_evaluation
+    return get_engineering_evaluation(db)
+
+
 @router.get("/academy/coverage-matrix")
 def academy_coverage_matrix(db: Session = Depends(get_db)):
     from app.services.academy_service import AcademyService

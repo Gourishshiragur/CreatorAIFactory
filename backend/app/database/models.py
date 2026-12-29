@@ -726,3 +726,27 @@ class AcademyProductionObservation(Base):
     learning_report: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
+
+
+class AcademyEngineeringReplay(Base):
+    """Isolated sandbox replay/fix experiments derived from real captured production snapshots.
+
+    Safety rule: NEVER mutates active or historical ProductionJob / ContentProject / MediaAsset rows.
+    """
+    __tablename__ = "academy_engineering_replays"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    source_job_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    source_job_status: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    focus_stage: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    baseline_snapshot: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    diagnosis_submitted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    learner_diagnosis: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    diagnosis_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    solution_revealed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    custom_code: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    test_code: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    last_replay_result: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    replay_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)

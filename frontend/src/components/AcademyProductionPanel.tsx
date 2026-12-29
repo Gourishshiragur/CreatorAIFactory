@@ -37,8 +37,10 @@ function statusBadge(st: string) {
 
 export function LiveProductionExperiencePanel({
   initialJobId = '',
+  onOpenWorkbench,
 }: {
   initialJobId?: string;
+  onOpenWorkbench?: (jobId: string) => void;
 }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [listData, setListData] = useState<any>(null);
@@ -206,9 +208,14 @@ export function LiveProductionExperiencePanel({
                       Job <code>{detail.job_id}</code> · Type: <code>{detail.job_type}</code> · Engine: <code>{detail.engine_name}</code> · Cache FP: <code>{detail.code_fingerprint}</code>
                     </div>
                   </div>
-                  <div className="row" style={{ gap: 6 }}>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                     <span className={`badge ${statusBadge(detail.status)}`}>{detail.status}</span>
                     <span className="badge">Observer: {detail.learning_report?.observer_latency_ms ?? 0} ms</span>
+                    {onOpenWorkbench && detail.status !== 'running' && (
+                      <button className="btn sm primary" onClick={() => onOpenWorkbench(detail.job_id)}>
+                        Debug in Workbench
+                      </button>
+                    )}
                   </div>
                 </div>
                 <p style={{ fontSize: 12.5, margin: '8px 0' }}>{detail.learning_report?.architecture_summary}</p>

@@ -27,6 +27,7 @@ import {
 } from './AcademyArchitectPanels';
 import { AcademyLessonViewer } from './AcademyLessonViewer';
 import { LiveProductionExperiencePanel, RealProductionIncidentsPanel } from './AcademyProductionPanel';
+import { EngineeringEvaluationCard, HandsOnWorkbenchPanel } from './AcademyWorkbenchPanel';
 import { AnimatedDiagramsPanel } from './AnimatedDiagrams';
 import { AcademyView } from './StudioViews';
 
@@ -42,6 +43,7 @@ type AcademySection =
   | 'coverage'
   | 'caif_live'
   | 'live_prod'
+  | 'workbench'
   | 'real_prod_incidents'
   | 'case_studies'
   | 'incidents'
@@ -94,6 +96,7 @@ const TOP_TABS: { id: string; label: string; defaultSection: AcademySection; ite
     defaultSection: 'live_prod',
     items: [
       { id: 'live_prod', label: 'Live Production Experience' },
+      { id: 'workbench', label: 'Hands-on Workbench' },
       { id: 'caif_live', label: 'DB Lineage Explorer' },
       { id: 'journal', label: 'Agent Logs' },
       { id: 'adrs', label: 'Decisions (ADRs)' },
@@ -361,7 +364,18 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
       {section === 'cloud_matrix' && <CloudMatrixPanel data={learningPath} />}
 
       {/* NEW: AUTOMATIC LIVE PRODUCTION EXPERIENCE */}
-      {section === 'live_prod' && <LiveProductionExperiencePanel initialJobId={traceJobId} />}
+      {section === 'live_prod' && (
+        <LiveProductionExperiencePanel
+          initialJobId={traceJobId}
+          onOpenWorkbench={(jobId) => {
+            setTraceJobId(jobId);
+            setSection('workbench');
+          }}
+        />
+      )}
+
+      {/* NEW: HANDS-ON PRODUCTION ENGINEERING WORKBENCH */}
+      {section === 'workbench' && <HandsOnWorkbenchPanel initialJobId={traceJobId} />}
 
       {/* NEW: REAL CAIF PRODUCTION INCIDENTS */}
       {section === 'real_prod_incidents' && (
@@ -397,7 +411,12 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
       {section === 'interviews' && <InterviewsPanel questions={interviews} onSubmitted={loadSection} />}
 
       {/* NEW: UNIFIED HONEST LEARNER PORTFOLIO */}
-      {section === 'portfolio' && <PortfolioPanel data={portfolio} />}
+      {section === 'portfolio' && (
+        <>
+          <PortfolioPanel data={portfolio} />
+          <EngineeringEvaluationCard />
+        </>
+      )}
 
       {/* ACADEMY HOME */}
       {section === 'home' && overview && (

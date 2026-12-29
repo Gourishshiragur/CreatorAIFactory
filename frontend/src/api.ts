@@ -142,6 +142,26 @@ export const api = {
     req<any>(`/academy/production-observations/${encodeURIComponent(jobId)}`),
   academyRealIncidents: (limit = 20) =>
     req<any>(`/academy/real-incidents?limit=${limit}`),
+  academyWorkbenchJob: (jobId: string) =>
+    req<any>(`/academy/workbench/job/${encodeURIComponent(jobId)}`),
+  academyWorkbenchRunSql: (query: string) =>
+    req<any>('/academy/workbench/run-sql', { method: 'POST', body: JSON.stringify({ query }) }),
+  academyWorkbenchCreateReplay: (jobId: string, focusStage = '') =>
+    req<any>('/academy/workbench/replays', { method: 'POST', body: JSON.stringify({ job_id: jobId, focus_stage: focusStage }) }),
+  academyWorkbenchDiagnose: (replayId: string, diagnosisText: string, revealSolution = true) =>
+    req<any>(`/academy/workbench/replays/${encodeURIComponent(replayId)}/diagnose`, {
+      method: 'POST',
+      body: JSON.stringify({ diagnosis_text: diagnosisText, reveal_solution: revealSolution }),
+    }),
+  academyWorkbenchExecuteReplay: (replayId: string, customCode: string, testCode: string) =>
+    req<any>(`/academy/workbench/replays/${encodeURIComponent(replayId)}/execute`, {
+      method: 'POST',
+      body: JSON.stringify({ custom_code: customCode, test_code: testCode }),
+    }),
+  academyWorkbenchProposal: (replayId: string) =>
+    req<any>(`/academy/workbench/replays/${encodeURIComponent(replayId)}/proposal`),
+  academyEngineeringEvaluation: () =>
+    req<any>('/academy/engineering-evaluation'),
   academyRunPythonLab: (code: string) => req<any>('/academy/labs/run-python', { method: 'POST', body: JSON.stringify({ code }) }),
   academySimulatePipeline: (sim_type: string) => req<any>('/academy/labs/simulate', { method: 'POST', body: JSON.stringify({ sim_type }) }),
   academyModuleLessons: (moduleNumber: number) => req<any>(`/academy/modules/${moduleNumber}/lessons`),
