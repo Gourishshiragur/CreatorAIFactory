@@ -1,23 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Activity,
   BarChart3,
   BookOpen,
   Bot,
   CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  Clapperboard,
   Cpu,
   Film,
   FolderOpen,
   GraduationCap,
   HardDrive,
-  Home,
+  LayoutDashboard,
+  Menu,
   Music2,
+  RefreshCw,
   Send,
   Settings,
   ShieldCheck,
   Sparkles,
   Tv,
-  Wand2,
+  X,
 } from 'lucide-react';
 import { api } from './api';
 import type { CategoryInfo, OverviewData, TabId } from './types';
@@ -45,53 +49,61 @@ import { UnifiedStoryWorkspace } from './components/UnifiedStoryWorkspace';
 import { EnterpriseAcademyView } from './components/EnterpriseAcademyView';
 
 interface NavGroup {
+  key: string;
   label?: string;
   items: { id: TabId; label: string; icon: React.ReactNode }[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
   {
+    key: 'home',
     items: [
-      { id: 'overview', label: 'Home', icon: <Home size={15} /> },
+      { id: 'overview', label: 'Dashboard', icon: <LayoutDashboard size={14} /> },
     ],
   },
   {
-    label: '🎬 CREATE',
+    key: 'create',
+    label: 'CREATE',
     items: [
-      { id: 'create_tech', label: 'Technology & Data', icon: <Wand2 size={15} /> },
-      { id: 'stories', label: 'Stories & Entertainment', icon: <BookOpen size={15} /> },
-      { id: 'kids_songs', label: 'Kids Songs & Music', icon: <Music2 size={15} /> },
-      { id: 'create_other', label: 'Other Videos', icon: <Film size={15} /> },
+      { id: 'create_tech', label: 'Technology & Data Stories', icon: <Clapperboard size={14} /> },
+      { id: 'stories', label: 'Stories & Entertainment', icon: <BookOpen size={14} /> },
+      { id: 'kids_songs', label: 'Kids Songs & Music', icon: <Music2 size={14} /> },
+      { id: 'create_other', label: 'Other Videos', icon: <Film size={14} /> },
     ],
   },
   {
-    label: '📚 MY CONTENT',
+    key: 'workspace',
+    label: 'WORKSPACE',
     items: [
-      { id: 'production', label: 'Projects', icon: <Film size={15} /> },
-      { id: 'academy', label: 'Architect Academy', icon: <GraduationCap size={15} /> },
-      { id: 'library', label: 'Video Library', icon: <FolderOpen size={15} /> },
+      { id: 'production', label: 'Projects', icon: <Clapperboard size={14} /> },
+      { id: 'library', label: 'Video Library', icon: <FolderOpen size={14} /> },
+      { id: 'academy', label: 'Architect Academy', icon: <GraduationCap size={14} /> },
     ],
   },
   {
-    label: '📤 PUBLISH & GROW',
+    key: 'publish',
+    label: 'PUBLISH & GROW',
     items: [
-      { id: 'channels', label: 'YouTube Channel', icon: <Tv size={15} /> },
-      { id: 'publishing', label: 'Publishing', icon: <Send size={15} /> },
-      { id: 'analytics', label: 'Analytics & Growth', icon: <BarChart3 size={15} /> },
+      { id: 'channels', label: 'YouTube Channels', icon: <Tv size={14} /> },
+      { id: 'publishing', label: 'Publishing', icon: <Send size={14} /> },
+      { id: 'analytics', label: 'Analytics & Growth', icon: <BarChart3 size={14} /> },
     ],
   },
   {
-    label: '⚙️ FACTORY',
+    key: 'system',
+    label: 'AUTOMATION & SYSTEM',
     items: [
-      { id: 'agents', label: 'AI Agents', icon: <Bot size={15} /> },
-      { id: 'scheduler', label: 'Job Scheduler', icon: <CalendarClock size={15} /> },
-      { id: 'providers', label: 'Provider Management', icon: <Cpu size={15} /> },
-      { id: 'resources', label: 'Resource Manager', icon: <HardDrive size={15} /> },
-      { id: 'settings', label: 'Settings', icon: <Settings size={15} /> },
+      { id: 'agents', label: 'AI Agents', icon: <Bot size={14} /> },
+      { id: 'scheduler', label: 'Job Scheduler', icon: <CalendarClock size={14} /> },
+      { id: 'providers', label: 'Provider Management', icon: <Cpu size={14} /> },
+      { id: 'resources', label: 'Resource Managers', icon: <HardDrive size={14} /> },
+      { id: 'settings', label: 'Settings', icon: <Settings size={14} /> },
     ],
   },
 ];
 
+const GROUP_BY_TAB: Record<string, string> = {};
+NAV_GROUPS.forEach((g) => g.items.forEach((it) => { GROUP_BY_TAB[it.id] = g.label || 'Overview'; }));
 const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 export default function App() {
@@ -99,6 +111,11 @@ export default function App() {
   const [techSub, setTechSub] = useState<'animation' | 'studio' | 'trends' | 'courses'>('animation');
   const [kidsSub, setKidsSub] = useState<'songs' | 'trends' | 'audio' | 'animation'>('songs');
   const [otherSub, setOtherSub] = useState<'studio' | 'trends' | 'animation' | 'audio'>('studio');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(localStorage.getItem('caif_nav_collapsed') || '{}'); } catch { return {}; }
+  });
+  const [mobileOpen, setMobileOpen] = useState(false);
+
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [categories, setCategories] = useState<CategoryInfo[]>([]);
   const [formats, setFormats] = useState<any[]>([]);
@@ -121,7 +138,6 @@ export default function App() {
       setLanguages(cat.languages || []);
       const ytAcct = (pub?.accounts || []).find((a: any) => a.platform === 'youtube' && a.status === 'connected');
       setYtConnected(Boolean(ytAcct));
-      // Show one-time notification banner whenever a newly completed video project is ready
       const readyProj = (ov?.recent_projects || []).find((p: any) => Boolean(p.final_video_url));
       if (readyProj) {
         let seen: string[] = [];
@@ -150,55 +166,104 @@ export default function App() {
 
   useEffect(() => {
     loadCore();
-    const timer = setInterval(loadCore, 6000);
+    const timer = setInterval(loadCore, 8000);
     return () => clearInterval(timer);
   }, [loadCore]);
 
-  // Map legacy/shortcut tab ids seamlessly into the clean grouped navigation
-  const navigate = (next: TabId) => {
-    if (next === 'animation') { setTechSub('animation'); setTab('create_tech'); return; }
-    if (next === 'discovery') { setOtherSub('trends'); setTab('create_other'); return; }
-    if (next === 'music_intel') { setKidsSub('trends'); setTab('kids_songs'); return; }
-    if (next === 'audio') { setOtherSub('audio'); setTab('create_other'); return; }
-    setTab(next);
+  const toggleGroup = (key: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try { localStorage.setItem('caif_nav_collapsed', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
   };
 
-  const currentLabel = ALL_NAV_ITEMS.find((n) => n.id === tab)?.label || 'Home';
+  // Preserve every legacy/shortcut tab id seamlessly inside the consolidated grouped navigation
+  const navigate = (next: TabId) => {
+    if (next === 'animation') { setTechSub('animation'); setTab('create_tech'); setMobileOpen(false); return; }
+    if (next === 'discovery') { setOtherSub('trends'); setTab('create_other'); setMobileOpen(false); return; }
+    if (next === 'music_intel') { setKidsSub('trends'); setTab('kids_songs'); setMobileOpen(false); return; }
+    if (next === 'audio') { setOtherSub('audio'); setTab('create_other'); setMobileOpen(false); return; }
+    setTab(next);
+    setMobileOpen(false);
+  };
+
+  const currentLabel = ALL_NAV_ITEMS.find((n) => n.id === tab)?.label || 'Dashboard';
+  const currentGroup = GROUP_BY_TAB[tab] || 'Overview';
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <div className={`sidebar-backdrop ${mobileOpen ? 'open' : ''}`} onClick={() => setMobileOpen(false)} />
+      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`} aria-label="Primary navigation">
         <div className="brand">
-          <h1><Sparkles size={17} color="#38bdf8" /> Creator AI Factory</h1>
-          <span><ShieldCheck size={12} style={{ verticalAlign: -2 }} /> ₹0 Mode · Primary Channel</span>
+          <div className="brand-inner">
+            <h1><Sparkles size={15} color="#38bdf8" /> Creator AI Factory</h1>
+            <span className="brand-sub"><ShieldCheck size={10} /> ₹0 Zero-Budget Studio</span>
+          </div>
+          <button className="mobile-close-btn" aria-label="Close navigation" onClick={() => setMobileOpen(false)}>
+            <X size={15} />
+          </button>
         </div>
 
-        {NAV_GROUPS.map((group, gi) => (
-          <div key={group.label || gi} className={group.label ? 'nav-group' : ''}>
-            {group.label && <div className="nav-group-label">{group.label}</div>}
-            {group.items.map((item) => (
-              <button
-                key={item.id}
-                className={`nav-btn ${tab === item.id ? 'active' : ''}`}
-                onClick={() => navigate(item.id)}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            ))}
+        {NAV_GROUPS.map((group) => {
+          const isCollapsed = Boolean(group.label && collapsedGroups[group.key]);
+          return (
+            <div key={group.key} className={group.label ? 'nav-group' : ''}>
+              {group.label && (
+                <button
+                  type="button"
+                  className="nav-group-toggle"
+                  onClick={() => toggleGroup(group.key)}
+                  aria-expanded={!isCollapsed}
+                >
+                  <span>{group.label}</span>
+                  {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                </button>
+              )}
+              {!isCollapsed && group.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`nav-btn ${tab === item.id ? 'active' : ''}`}
+                  onClick={() => navigate(item.id)}
+                  title={item.label}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          );
+        })}
+
+        <div className="sidebar-footer">
+          <div className="row" style={{ gap: 6 }}>
+            <span className={`status-dot ${backendOk ? 'ok' : 'err'}`} />
+            <span>{backendOk ? 'Backend Online' : 'Backend Offline'}</span>
           </div>
-        ))}
+          <span>Local-first · Paid APIs Off</span>
+        </div>
       </aside>
 
       <div className="main-col">
         <header className="topbar">
-          <h2 className="topbar-title">{currentLabel}</h2>
+          <div className="topbar-left">
+            <button className="mobile-menu-btn" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>
+              <Menu size={16} />
+            </button>
+            <span className="topbar-crumb">{currentGroup}</span>
+            <span className="topbar-sep">/</span>
+            <h2 className="topbar-title">{currentLabel}</h2>
+          </div>
           <div className="topbar-badges">
             <span className={`badge ${backendOk ? 'ok' : 'danger'}`}>
-              <Activity size={11} /> {backendOk ? 'API Connected' : 'API Offline'}
+              <span className={`status-dot ${backendOk ? 'ok' : 'err'}`} />
+              {backendOk ? 'API Live' : 'Offline'}
             </span>
-            <span className="badge info">Python 3.12 · FastAPI · LangGraph</span>
-            <span className="badge ok">Paid APIs: DISABLED</span>
+            <span className="badge ok hide-mobile">₹0 Mode</span>
+            <button className="btn sm ghost" onClick={loadCore} title="Refresh status">
+              <RefreshCw size={12} />
+            </button>
           </div>
         </header>
 
@@ -212,11 +277,11 @@ export default function App() {
           {readyNotice && (
             <div className="alert ok mb" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div>
-                <strong>Video Ready!</strong> <span>"{readyNotice.title}" finished rendering — </span>
-                <span className="muted">{ytConnected ? 'YouTube connected (ready for private-first publish).' : 'YouTube .env credentials saved — complete 1-time Google login once inside Publishing to save your upload token.'}</span>
+                <strong>Video Ready:</strong> <span>"{readyNotice.title}"</span>
+                <span className="muted"> — {ytConnected ? 'Ready for private-first review & publish.' : 'Open Publishing to review and complete OAuth when ready.'}</span>
               </div>
               <div className="row" style={{ gap: 6 }}>
-                <button className="btn sm primary" onClick={() => { dismissNotice(); navigate('publishing'); }}>Open Ready Video to Publish</button>
+                <button className="btn sm primary" onClick={() => { dismissNotice(); navigate('publishing'); }}>Review Video</button>
                 <button className="btn sm" onClick={dismissNotice}>Dismiss</button>
               </div>
             </div>
@@ -226,16 +291,24 @@ export default function App() {
 
           {tab === 'create_tech' && (
             <div>
-              <div className="subtabs">
-                <button className={`btn sm ${techSub === 'animation' ? 'primary' : ''}`} onClick={() => setTechSub('animation')}>Animation Studio (2D / Blender 3D)</button>
-                <button className={`btn sm ${techSub === 'studio' ? 'primary' : ''}`} onClick={() => setTechSub('studio')}>Content Studio</button>
-                <button className={`btn sm ${techSub === 'trends' ? 'primary' : ''}`} onClick={() => setTechSub('trends')}>Trend Discovery</button>
-                <button className={`btn sm ${techSub === 'courses' ? 'primary' : ''}`} onClick={() => setTechSub('courses')}>DE Academy Repos</button>
+              <div className="tab-bar" role="tablist">
+                <button className={`tab-item ${techSub === 'animation' ? 'active' : ''}`} onClick={() => setTechSub('animation')}>Animation Studio</button>
+                <button className={`tab-item ${techSub === 'studio' ? 'active' : ''}`} onClick={() => setTechSub('studio')}>Project Composer</button>
+                <button className={`tab-item ${techSub === 'trends' ? 'active' : ''}`} onClick={() => setTechSub('trends')}>Trends &amp; Research</button>
+                <button className={`tab-item ${techSub === 'courses' ? 'active' : ''}`} onClick={() => setTechSub('courses')}>Repo Course Builder</button>
               </div>
               {techSub === 'animation' && <AnimationView categories={categories} formats={formats} />}
               {techSub === 'studio' && <ProductionView categories={categories} formats={formats} languages={languages} onRefresh={loadCore} />}
               {techSub === 'trends' && <DiscoveryView categories={categories} languages={languages} onPromoted={() => { loadCore(); setTab('production'); }} />}
-              {techSub === 'courses' && <AcademyView onProduced={() => { loadCore(); setTab('scheduler'); }} />}
+              {techSub === 'courses' && (
+                <div>
+                  <div className="alert mb" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span className="muted">Converts synced GitHub repositories into lecture video scripts. For interactive SQL/Python labs and architecture modules, use <strong>Architect Academy</strong>.</span>
+                    <button className="btn sm" onClick={() => navigate('academy')}>Open Architect Academy →</button>
+                  </div>
+                  <AcademyView onProduced={() => { loadCore(); setTab('scheduler'); }} />
+                </div>
+              )}
             </div>
           )}
 
@@ -249,11 +322,11 @@ export default function App() {
 
           {tab === 'kids_songs' && (
             <div>
-              <div className="subtabs">
-                <button className={`btn sm ${kidsSub === 'songs' ? 'primary' : ''}`} onClick={() => setKidsSub('songs')}>Kids Song Studio</button>
-                <button className={`btn sm ${kidsSub === 'trends' ? 'primary' : ''}`} onClick={() => setKidsSub('trends')}>Music Intelligence</button>
-                <button className={`btn sm ${kidsSub === 'audio' ? 'primary' : ''}`} onClick={() => setKidsSub('audio')}>Audio &amp; Music</button>
-                <button className={`btn sm ${kidsSub === 'animation' ? 'primary' : ''}`} onClick={() => setKidsSub('animation')}>Animation Studio</button>
+              <div className="tab-bar" role="tablist">
+                <button className={`tab-item ${kidsSub === 'songs' ? 'active' : ''}`} onClick={() => setKidsSub('songs')}>Song Studio</button>
+                <button className={`tab-item ${kidsSub === 'trends' ? 'active' : ''}`} onClick={() => setKidsSub('trends')}>Music Trends</button>
+                <button className={`tab-item ${kidsSub === 'audio' ? 'active' : ''}`} onClick={() => setKidsSub('audio')}>Audio &amp; SFX</button>
+                <button className={`tab-item ${kidsSub === 'animation' ? 'active' : ''}`} onClick={() => setKidsSub('animation')}>Animation Studio</button>
               </div>
               {kidsSub === 'songs' && <KidsSongStudioView />}
               {kidsSub === 'trends' && <MusicIntelligenceView />}
@@ -264,11 +337,11 @@ export default function App() {
 
           {tab === 'create_other' && (
             <div>
-              <div className="subtabs">
-                <button className={`btn sm ${otherSub === 'studio' ? 'primary' : ''}`} onClick={() => setOtherSub('studio')}>Content Studio</button>
-                <button className={`btn sm ${otherSub === 'trends' ? 'primary' : ''}`} onClick={() => setOtherSub('trends')}>Content Discovery</button>
-                <button className={`btn sm ${otherSub === 'animation' ? 'primary' : ''}`} onClick={() => setOtherSub('animation')}>Animation Studio</button>
-                <button className={`btn sm ${otherSub === 'audio' ? 'primary' : ''}`} onClick={() => setOtherSub('audio')}>Audio &amp; SFX</button>
+              <div className="tab-bar" role="tablist">
+                <button className={`tab-item ${otherSub === 'studio' ? 'active' : ''}`} onClick={() => setOtherSub('studio')}>Project Composer</button>
+                <button className={`tab-item ${otherSub === 'trends' ? 'active' : ''}`} onClick={() => setOtherSub('trends')}>Trends &amp; Research</button>
+                <button className={`tab-item ${otherSub === 'animation' ? 'active' : ''}`} onClick={() => setOtherSub('animation')}>Animation Studio</button>
+                <button className={`tab-item ${otherSub === 'audio' ? 'active' : ''}`} onClick={() => setOtherSub('audio')}>Audio &amp; SFX</button>
               </div>
               {otherSub === 'studio' && <ProductionView categories={categories} formats={formats} languages={languages} onRefresh={loadCore} />}
               {otherSub === 'trends' && <DiscoveryView categories={categories} languages={languages} onPromoted={() => { loadCore(); setTab('production'); }} />}
@@ -280,13 +353,13 @@ export default function App() {
           {tab === 'production' && <ProductionView categories={categories} formats={formats} languages={languages} onRefresh={loadCore} />}
           {tab === 'academy' && <EnterpriseAcademyView onProduced={() => { loadCore(); setTab('scheduler'); }} />}
           {tab === 'library' && <LibraryView />}
-          {tab === 'channels' && <ChannelsView />}
+          {tab === 'channels' && <ChannelsView onNavigate={navigate} />}
           {tab === 'publishing' && <PublishingView />}
           {tab === 'analytics' && <AnalyticsView />}
           {tab === 'agents' && <AgentsView />}
           {tab === 'scheduler' && <SchedulerView />}
-          {tab === 'providers' && <ProvidersView overview={overview} onRefresh={loadCore} />}
-          {tab === 'resources' && <ResourceManagerView />}
+          {tab === 'providers' && <ProvidersView overview={overview} onRefresh={loadCore} onNavigate={navigate} />}
+          {tab === 'resources' && <ResourceManagerView onNavigate={navigate} />}
           {tab === 'settings' && <SettingsView overview={overview} onRefresh={loadCore} />}
         </main>
       </div>

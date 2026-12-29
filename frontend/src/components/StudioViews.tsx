@@ -24,118 +24,252 @@ const statusBadge = (s: string) => {
 };
 
 /* -------------------------------------------------------------------------- */
-/* 1. HOME / COMMAND CENTRE                                                   */
+/* 1. DASHBOARD (CREATOR-FIRST, PROGRESSIVE DISCLOSURE)                       */
 /* -------------------------------------------------------------------------- */
 export function OverviewView({ overview, onNavigate, onRefresh }: { overview: OverviewData | null; onNavigate: (t: TabId) => void; onRefresh: () => void }) {
   const [showSystem, setShowSystem] = useState(false);
-  if (!overview) return <div className="card muted">Loading Command Centre from live FastAPI backend...</div>;
+  const [pubSummary, setPubSummary] = useState<any>(null);
+  const [analyticsSummary, setAnalyticsSummary] = useState<any>(null);
+  const [dailyReport, setDailyReport] = useState<any>(null);
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all([
+      api.publishing().catch(() => null),
+      api.analytics().catch(() => null),
+      api.dailyCreatorReport().catch(() => null),
+    ]).then(([pub, an, dr]) => {
+      if (!alive) return;
+      setPubSummary(pub);
+      setAnalyticsSummary(an);
+      setDailyReport(dr);
+    });
+    return () => { alive = false; };
+  }, []);
+
+  if (!overview) return <div className="card muted">Loading dashboard from live backend...</div>;
   const k = overview.kpis;
   const r = overview.resources;
   const prettyStatus = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+  const pubRecords: any[] = pubSummary?.records || [];
+  const readyForReview = pubRecords.filter((x) => x.approval_status === 'pending_approval' || (!x.approval_status && ['staged', 'export_pack_ready', 'pending_approval'].includes(x.publish_status || x.status))).length;
+  const approvedCount = pubRecords.filter((x) => x.approval_status === 'approved').length;
+  const publishedCount = pubRecords.filter((x) => x.publish_status === 'published' || x.status === 'published').length;
+  const failedJobs = Number(k.jobs_failed ?? 0);
+  const activeProjects = overview.recent_projects.filter((p) => !['archived', 'rejected_cleaned_up'].includes(p.status));
+  const completedVideos: any[] = dailyReport?.report?.F_finished_videos || [];
+  const highlights: any[] = (overview.daily_recommendations || []).slice(0, 4);
+  const nextRec = dailyReport?.report?.H_recommended_next_production;
+  const analyticsRows: any[] = analyticsSummary?.records || [];
+  const totalViews = analyticsRows.reduce((s, x) => s + Number(x.views || 0), 0);
+  const totalLikes = analyticsRows.reduce((s, x) => s + Number(x.likes || 0), 0);
+
   return (
     <div>
-      {/* 4 clean summary KPIs */}
-      <div className="grid-4">
-        <div className="card"><div className="kpi-lbl">Ready Videos</div><div className="kpi-val">{(k as any).ready_videos_count ?? 0}</div><div className="muted" style={{ fontSize: 12 }}>Projects: {k.projects_total ?? 0}{k.qa_pass_rate !== null ? ` · QA ${k.qa_pass_rate}%` : ''}</div></div>
-        <div className="card"><div className="kpi-lbl">Active Jobs</div><div className="kpi-val">{(k.jobs_running ?? 0) + (k.jobs_pending ?? 0)}</div><div className="muted" style={{ fontSize: 12 }}>Waiting: {k.jobs_waiting ?? 0} · Failed: {k.jobs_failed ?? 0}</div></div>
-        <div className="card"><div className="kpi-lbl">AI Agents</div><div className="kpi-val">{k.agents_total ?? 30}</div><div className="muted" style={{ fontSize: 12 }}>{k.agent_executions ?? 0} runs logged</div></div>
-        <div className="card"><div className="kpi-lbl">Academy Repos</div><div className="kpi-val">{k.repos_synced ?? 0} / {k.repos_total ?? 4}</div><div className="muted" style={{ fontSize: 12 }}>{k.courses_total ?? 0} course(s)</div></div>
+      {/* 5 compact creator-outcome KPI cards */}
+      <div className="grid-5">
+        <button type="button" className="kpi-card clickable" onClick={() => onNavigate('production')}>
+          <span className="kpi-lbl">Active Projects</span>
+          <span className="kpi-val">{k.projects_total ?? 0}</span>
+          <span className="kpi-sub">{(k.jobs_running ?? 0) + (k.jobs_pending ?? 0)} running/queued</span>
+        </button>
+        <button type="button" className="kpi-card clickable" onClick={() => onNavigate('publishing')}>
+          <span className="kpi-lbl">Ready for Review</span>
+          <span className="kpi-val" style={{ color: readyForReview > 0 ? '#fbbf24' : undefined }}>{readyForReview}</span>
+          <span className="kpi-sub">Owner approval queue</span>
+        </button>
+        <button type="button" className="kpi-card clickable" onClick={() => onNavigate('publishing')}>
+          <span className="kpi-lbl">Approved Videos</span>
+          <span className="kpi-val" style={{ color: approvedCount > 0 ? '#34d399' : undefined }}>{approvedCount}</span>
+          <span className="kpi-sub">Private-first ready</span>
+        </button>
+        <button type="button" className="kpi-card clickable" onClick={() => onNavigate('channels')}>
+          <span className="kpi-lbl">Published Videos</span>
+          <span className="kpi-val">{publishedCount}</span>
+          <span className="kpi-sub">{(k as any).ready_videos_count ?? 0} total MP4s</span>
+        </button>
+        <button type="button" className="kpi-card clickable" onClick={() => onNavigate('scheduler')}>
+          <span className="kpi-lbl">Failed Jobs</span>
+          <span className="kpi-val" style={{ color: failedJobs > 0 ? '#fb7185' : '#34d399' }}>{failedJobs}</span>
+          <span className="kpi-sub">{k.jobs_waiting ?? 0} waiting quota/GPU</span>
+        </button>
       </div>
 
-      {/* Compact single-row quick actions */}
-      <div className="card mt" style={{ padding: '12px 16px' }}>
-        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <button className="btn primary sm" onClick={() => onNavigate('stories')}><BookOpen size={13} /> Stories &amp; Horror</button>
+      {/* Compact quick-create bar */}
+      <div className="card compact mt">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <div className="row">
+            <button className="btn primary sm" onClick={() => onNavigate('stories')}><BookOpen size={13} /> New Story / Film</button>
             <button className="btn sm" onClick={() => onNavigate('create_tech')}><Rocket size={13} /> Tech &amp; Data</button>
             <button className="btn sm" onClick={() => onNavigate('kids_songs')}><Play size={13} /> Kids Songs</button>
-            <button className="btn sm" onClick={() => onNavigate('academy')}>Architect Academy</button>
+            <button className="btn sm" onClick={() => onNavigate('create_other')}>Other Videos</button>
           </div>
-          <div className="row" style={{ gap: 6 }}>
-            <button className="btn sm" onClick={() => onNavigate('publishing')}>Publishing Queue →</button>
-            <button className="btn sm" onClick={onRefresh}><RefreshCw size={12} /> Refresh</button>
+          <div className="row">
+            <button className="btn sm" onClick={() => onNavigate('publishing')}>Review Queue →</button>
+            <button className="btn sm ghost" onClick={onRefresh} title="Refresh dashboard"><RefreshCw size={12} /></button>
           </div>
         </div>
       </div>
 
-      {/* Front-and-center clean project cards */}
-      <div className="card mt">
-        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <h3 style={{ margin: 0 }}>Your Videos &amp; Projects</h3>
-          <button className="btn sm" onClick={() => onNavigate('production')}>View All Projects →</button>
-        </div>
-        {overview.recent_projects.length === 0 ? (
-          <p className="muted mt">No projects yet. Start one from Stories &amp; Entertainment or Tech &amp; Data.</p>
-        ) : (
-          <div className="grid-3 mt">
-            {overview.recent_projects.map((p) => {
-              const hasVideo = Boolean(p.final_video_url);
-              return (
-                <div
-                  key={p.id}
-                  className="card"
-                  style={{ background: 'var(--surface-2)', cursor: hasVideo ? 'pointer' : 'default', borderColor: hasVideo ? 'rgba(34,197,94,0.6)' : undefined, padding: 14 }}
-                  onClick={() => hasVideo ? onNavigate('publishing') : onNavigate('production')}
-                >
-                  {p.thumbnail_url && <img src={p.thumbnail_url} alt={p.title} className="thumb mb" style={{ height: 125, objectFit: 'cover' }} />}
-                  <strong style={{ fontSize: 14.5 }}>{p.title}</strong>
-                  <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
-                    <span className={`badge ${statusBadge(p.status)}`}>{prettyStatus(p.status)}</span>
-                    {p.qa_score !== null && <span className="badge ok">QA {p.qa_score}</span>}
-                    {hasVideo && <span className="badge ok">Watch &amp; Publish →</span>}
+      {/* Main 2-column creator workspace */}
+      <div className="grid-dash mt">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="card">
+            <div className="row mb" style={{ justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0 }}>Current Production Projects</h3>
+              <button className="btn sm ghost" onClick={() => onNavigate('production')}>View all →</button>
+            </div>
+            {activeProjects.length === 0 ? (
+              <div className="empty-state">No active projects yet. Start from Stories &amp; Entertainment or Technology &amp; Data Stories.</div>
+            ) : (
+              <div className="dash-list">
+                {activeProjects.slice(0, 6).map((p) => (
+                  <div key={p.id} className="dash-row">
+                    <div className="dash-row-main">
+                      <span className="dash-row-title">{p.title}</span>
+                      <span className="dash-row-meta">{p.category} · {p.language} · {p.aspect_ratio} · {p.animation_mode}</span>
+                    </div>
+                    <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                      {p.qa_score !== null && <span className="badge ok">QA {p.qa_score}</span>}
+                      <span className={`badge ${statusBadge(p.status)}`}>{prettyStatus(p.status)}</span>
+                      <button className="btn sm" onClick={() => onNavigate(p.final_video_url ? 'publishing' : 'production')}>
+                        {p.final_video_url ? 'Review' : 'Open'}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                ))}
+              </div>
+            )}
           </div>
-        )}
+
+          <div className="card">
+            <div className="row mb" style={{ justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0 }}>Recent Completed Work</h3>
+              <button className="btn sm ghost" onClick={() => onNavigate('library')}>Video Library →</button>
+            </div>
+            {completedVideos.length === 0 ? (
+              <div className="empty-state">No verified completed videos reported yet. Finished MP4s appear here after QA checks pass.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Video</th><th>Specs</th><th>QA</th><th>Action</th></tr></thead>
+                  <tbody>
+                    {completedVideos.slice(0, 5).map((v: any) => (
+                      <tr key={v.asset_id}>
+                        <td><strong style={{ fontSize: 12 }}>{v.title}</strong><div className="muted" style={{ fontSize: 11 }}>{v.provider}</div></td>
+                        <td className="muted">{v.duration_sec != null ? `${Number(v.duration_sec).toFixed(1)}s` : '—'} · {v.width}×{v.height}</td>
+                        <td>{v.qa_score !== null ? <span className={`badge ${v.qa_passed ? 'ok' : 'warn'}`}>{v.qa_score}</span> : '—'}</td>
+                        <td>{v.video_url ? <a className="btn sm" href={v.video_url} target="_blank" rel="noreferrer"><Play size={11} /> Watch</a> : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="card">
+            <div className="row mb" style={{ justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0 }}>Daily Research Highlights</h3>
+              <button className="btn sm ghost" onClick={() => onNavigate('discovery')}>Open Radar →</button>
+            </div>
+            {nextRec?.recommended_title && (
+              <div className="alert ok mb" style={{ marginBottom: 8 }}>
+                <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', opacity: 0.85 }}>Next Recommended</div>
+                <strong style={{ display: 'block', marginTop: 2 }}>{nextRec.recommended_title}</strong>
+                <span className="muted" style={{ fontSize: 11 }}>{nextRec.animation_format} · ₹0</span>
+              </div>
+            )}
+            {highlights.length === 0 ? (
+              <div className="empty-state">No trend highlights yet. Run YouTube Shorts Research inside Trends &amp; Research.</div>
+            ) : (
+              <div className="dash-list">
+                {highlights.map((h) => (
+                  <div key={h.id} className="dash-row">
+                    <div className="dash-row-main">
+                      <span className="dash-row-title">{h.title}</span>
+                      <span className="dash-row-meta">{h.category} · {h.source}</span>
+                    </div>
+                    <span className="badge ok">{h.opportunity_score}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="row mb" style={{ justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0 }}>Channel &amp; Publishing Performance</h3>
+              <button className="btn sm ghost" onClick={() => onNavigate('analytics')}>Analytics →</button>
+            </div>
+            <div className="grid-3 mb">
+              <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 7, padding: '8px 10px' }}>
+                <div className="kpi-lbl">Views</div>
+                <div className="kpi-val" style={{ fontSize: 17 }}>{totalViews.toLocaleString()}</div>
+              </div>
+              <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 7, padding: '8px 10px' }}>
+                <div className="kpi-lbl">Likes</div>
+                <div className="kpi-val" style={{ fontSize: 17 }}>{totalLikes.toLocaleString()}</div>
+              </div>
+              <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 7, padding: '8px 10px' }}>
+                <div className="kpi-lbl">QA Pass</div>
+                <div className="kpi-val" style={{ fontSize: 17 }}>{k.qa_pass_rate !== null ? `${k.qa_pass_rate}%` : '—'}</div>
+              </div>
+            </div>
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              {analyticsRows.length === 0
+                ? 'Real YouTube stats only (zero fabricated metrics). Connect & publish a video to sync views, likes, and comments.'
+                : `${analyticsRows.length} tracked video metric snapshot(s) from connected platforms.`}
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Collapsible system health & agent activity — keeps Home calm while preserving 100% of details */}
-      <div className="card mt" style={{ padding: '12px 16px' }}>
-        <button
-          type="button"
-          className="accordion-toggle"
-          onClick={() => setShowSystem((v) => !v)}
-          style={{ width: '100%' }}
-        >
-          <span className="row" style={{ gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-            <strong>System Health &amp; Recent Agent Activity</strong>
+      {/* Progressive disclosure: system diagnostics & agent logs hidden from main creator overview */}
+      <div className="card compact mt">
+        <button type="button" className="accordion-toggle" onClick={() => setShowSystem((v) => !v)}>
+          <span className="row" style={{ gap: 8 }}>
+            <strong style={{ fontSize: 12 }}>System Diagnostics &amp; Execution Logs</strong>
             <span className={`badge ${r.ffmpeg_available ? 'ok' : 'danger'}`}>FFmpeg</span>
             <span className={`badge ${r.blender_available ? 'ok' : 'warn'}`}>Blender</span>
-            <span className="muted" style={{ fontSize: 12 }}>{Math.round(r.free_ram_mb)} MB RAM free · D:\ {r.disk_d_free_gb} GB</span>
+            <span className="muted" style={{ fontSize: 11.5 }}>{Math.round(r.free_ram_mb)} MB RAM free · D:\ {r.disk_d_free_gb} GB</span>
           </span>
-          <span className="muted" style={{ fontSize: 12 }}>{showSystem ? 'Hide ▲' : 'Show Details ▼'}</span>
+          <span className="muted" style={{ fontSize: 11.5 }}>{showSystem ? 'Hide ▲' : 'Expand ▼'}</span>
         </button>
-
         {showSystem && (
           <div className="grid-2 mt">
             <div className="table-wrap">
               <table>
                 <tbody>
                   <tr><td className="muted">CPU / OS</td><td>{r.cpu_count} threads · {r.os}</td></tr>
-                  <tr><td className="muted">RAM Available</td><td><strong>{Math.round(r.free_ram_mb)} MB</strong> free / {Math.round(r.total_ram_mb)} MB ({r.used_ram_pct}% used)</td></tr>
+                  <tr><td className="muted">RAM</td><td>{Math.round(r.free_ram_mb)} MB free / {Math.round(r.total_ram_mb)} MB ({r.used_ram_pct}% used)</td></tr>
                   <tr><td className="muted">GPU</td><td>{r.gpu_summary} {r.has_cuda ? '(CUDA)' : '(CPU-only)'}</td></tr>
                   <tr><td className="muted">Disk Free</td><td>D:\ {r.disk_d_free_gb} GB · C:\ {r.disk_c_free_gb} GB</td></tr>
-                  <tr><td className="muted">Tools</td><td className="row"><span className={`badge ${r.ffmpeg_available ? 'ok' : 'danger'}`}>FFmpeg</span><span className={`badge ${r.ffprobe_available ? 'ok' : 'danger'}`}>FFprobe</span><span className={`badge ${r.blender_available ? 'ok' : 'warn'}`}>Blender {r.blender_available ? 'Ready' : 'Not Installed'}</span></td></tr>
-                  <tr><td className="muted">Local Storage Used</td><td>{k.media_storage_mb ?? 0} MB</td></tr>
+                  <tr><td className="muted">Agents / Storage</td><td>{k.agents_total ?? 30} agents ({k.agent_executions ?? 0} runs) · {k.media_storage_mb ?? 0} MB media</td></tr>
                 </tbody>
               </table>
+              <div className="row mt">
+                <button className="btn sm" onClick={() => onNavigate('agents')}>Open AI Agents →</button>
+                <button className="btn sm" onClick={() => onNavigate('resources')}>Open Resource Managers →</button>
+              </div>
             </div>
             <div>
               {overview.recent_executions.length === 0 ? (
-                <p className="muted">No agent executions yet.</p>
+                <div className="empty-state">No recent agent executions logged.</div>
               ) : (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>Agent</th><th>Mode</th><th>Status</th><th>Time</th></tr></thead>
+                    <thead><tr><th>Agent</th><th>Provider</th><th>Status</th><th>ms</th></tr></thead>
                     <tbody>
                       {overview.recent_executions.map((e) => (
                         <tr key={e.id}>
                           <td>{e.agent_name}</td>
-                          <td className="muted">{e.execution_mode} ({e.provider_used})</td>
+                          <td className="muted">{e.provider_used}</td>
                           <td><span className={`badge ${statusBadge(e.status)}`}>{e.status}</span></td>
-                          <td className="muted">{e.duration_ms} ms</td>
+                          <td className="muted">{e.duration_ms}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -154,6 +288,7 @@ export function OverviewView({ overview, onNavigate, onRefresh }: { overview: Ov
 /* 2. AI CONTENT DISCOVERY                                                    */
 /* -------------------------------------------------------------------------- */
 export function DiscoveryView({ categories, languages, onPromoted }: { categories: CategoryInfo[]; languages: any[]; onPromoted: () => void }) {
+  const [section, setSection] = useState<'brief' | 'radar' | 'search'>('brief');
   const [ideas, setIdeas] = useState<any[]>([]);
   const [shortsData, setShortsData] = useState<any>(null);
   const [dailyReport, setDailyReport] = useState<any>(null);
@@ -267,221 +402,250 @@ export function DiscoveryView({ categories, languages, onPromoted }: { categorie
 
   return (
     <div>
-      <div className="card">
-        <h3>Live Public Trend Discovery (Free APIs Only)</h3>
-        <p className="muted">Queries real public sources: Wikimedia Pageviews API, GDELT DOC 2.0, and YouTube Data API v3 (if key set). Never fabricates trends.</p>
-        <div className="grid-3 mt">
-          <label className="field">Search Query
-            <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} />
-          </label>
-          <label className="field">Category Override (optional)
-            <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
-              <option value="">Auto-classify</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
-          <label className="field">Language
-            <select className="select" value={language} onChange={(e) => setLanguage(e.target.value)}>
-              {languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
-            </select>
-          </label>
+      {/* Compact consolidated research actions */}
+      <div className="card compact mb">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <div className="row">
+            <button className="btn sm primary" onClick={runShorts} disabled={shortsBusy}>{shortsBusy ? 'Scanning...' : 'Scan YouTube Shorts'}</button>
+            <button className="btn sm" onClick={runAnimationScan} disabled={animBusy}>{animBusy ? 'Scanning...' : 'Scan Animation Formats'}</button>
+            <button className="btn sm" onClick={scheduleDailyShorts} disabled={shortsBusy}>Schedule Daily</button>
+            <button className="btn sm" onClick={runAnimResourceScan} disabled={animBusy}>Discover Tools</button>
+            <button className="btn sm" onClick={runProduceShort} disabled={animBusy}>Run 9:16 Proof</button>
+          </div>
+          <span className="badge ok">Free RSS &amp; Public APIs</span>
         </div>
-        <div className="row mt" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <button className="btn primary" onClick={runAnimationScan} disabled={animBusy}>{animBusy ? 'Working...' : 'Scan Animation Shorts (6 Formats)'}</button>
-          <button className="btn" onClick={runAnimResourceScan} disabled={animBusy}>Discover Animation Tools (8 Domains)</button>
-          <button className="btn primary" onClick={runProduceShort} disabled={animBusy}>Produce Animated Short (9:16 Proof)</button>
-          <button className="btn" onClick={runShorts} disabled={shortsBusy}>{shortsBusy ? 'Scanning YouTube Shorts...' : 'Scan YouTube Shorts (8 Categories)'}</button>
-          <button className="btn" onClick={scheduleDailyShorts} disabled={shortsBusy}>Schedule Daily Shorts Job</button>
-          <button className="btn" onClick={discover} disabled={busy}>{busy ? 'Querying Live APIs...' : 'Scan Live Trends'}</button>
-          {msg && <span className="muted">{msg}</span>}
-        </div>
+        {msg && <div className="alert ok mt" style={{ marginBottom: 0 }}>{msg}</div>}
       </div>
 
-      {dailyReport?.report && (
-        <div className="card mt" style={{ border: '1px solid rgba(52,211,153,0.35)' }}>
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <h3>Daily Autonomous Creator Report (₹0 Zero-Budget)</h3>
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <span className="badge ok">A: {dailyReport.report.A_trending_animation_formats?.candidates_total || 0} Anim Videos</span>
-              <span className="badge info">D: {dailyReport.report.D_selected_engines?.discovered_resources_total || 0} Resources</span>
-              <span className="badge ok">F: {(dailyReport.report.F_finished_videos || []).length} Verified MP4s</span>
-              <span className="badge warn">G: {(dailyReport.report.G_failed_or_waiting_jobs || []).length} Failed/Waiting</span>
-            </div>
-          </div>
+      {/* Unified Trend Discovery + Shorts Radar tabs (consolidates overlapping views!) */}
+      <div className="tab-bar" role="tablist">
+        <button className={`tab-item ${section === 'brief' ? 'active' : ''}`} onClick={() => setSection('brief')}>
+          Daily Creator Report
+        </button>
+        <button className={`tab-item ${section === 'radar' ? 'active' : ''}`} onClick={() => setSection('radar')}>
+          YouTube Shorts Radar ({shortsData?.report?.candidates_total ?? 0})
+        </button>
+        <button className={`tab-item ${section === 'search' ? 'active' : ''}`} onClick={() => setSection('search')}>
+          Topic Search &amp; Ideas ({ideas.length})
+        </button>
+      </div>
 
-          <div className="grid-2 mt">
-            <div>
-              <h4>A. Trending YouTube Animation Formats</h4>
-              <div className="table-wrap mt">
-                <table>
-                  <thead><tr><th>Format</th><th>Videos</th><th>Shorts</th><th>Emerging</th></tr></thead>
-                  <tbody>
-                    {Object.entries(dailyReport.report.A_trending_animation_formats?.formats_summary || {}).map(([fmt, info]: [string, any]) => (
-                      <tr key={fmt}>
-                        <td><strong>{fmt.replace(/_/g, ' ')}</strong></td>
-                        <td>{info.count}</td>
-                        <td>{info.shorts_count}</td>
-                        <td><span className="badge ok">{info.emerging_count}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+      {section === 'brief' && (
+        dailyReport?.report ? (
+          <div className="card">
+            <div className="row mb" style={{ justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0 }}>Daily Autonomous Creator Report (₹0 Zero-Budget)</h3>
+              <div className="row">
+                <span className="badge ok">{dailyReport.report.A_trending_animation_formats?.candidates_total || 0} Anim Videos</span>
+                <span className="badge info">{dailyReport.report.D_selected_engines?.discovered_resources_total || 0} Resources</span>
+                <span className="badge ok">{(dailyReport.report.F_finished_videos || []).length} Verified MP4s</span>
+                <span className="badge warn">{(dailyReport.report.G_failed_or_waiting_jobs || []).length} Waiting/Failed</span>
               </div>
             </div>
 
-            <div>
-              <h4>H. Recommended Next Production</h4>
-              <div className="alert ok mt">
-                <strong>{dailyReport.report.H_recommended_next_production?.recommended_title}</strong>
-                <div className="muted mt" style={{ fontSize: 12 }}>
-                  Format: {dailyReport.report.H_recommended_next_production?.animation_format} · Engine: <code>{dailyReport.report.H_recommended_next_production?.recommended_engine}</code> · Cost: ₹0
+            <div className="grid-2 mt">
+              <div>
+                <h4>Trending YouTube Animation Formats</h4>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Format</th><th>Videos</th><th>Shorts</th><th>Emerging</th></tr></thead>
+                    <tbody>
+                      {Object.entries(dailyReport.report.A_trending_animation_formats?.formats_summary || {}).map(([fmt, info]: [string, any]) => (
+                        <tr key={fmt}>
+                          <td><strong>{fmt.replace(/_/g, ' ')}</strong></td>
+                          <td>{info.count}</td>
+                          <td>{info.shorts_count}</td>
+                          <td><span className="badge ok">{info.emerging_count}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="muted mt" style={{ fontSize: 12 }}>{dailyReport.report.H_recommended_next_production?.reason}</div>
               </div>
-              <h4 className="mt">D. Active Engines (Local + Free Cloud)</h4>
-              <div className="muted" style={{ fontSize: 12 }}>
-                {(dailyReport.report.D_selected_engines?.local_engines || []).map((e: any) => (
-                  <div key={e.id}>• <strong>{e.label}</strong> — {e.capabilities}</div>
-                ))}
+
+              <div>
+                <h4>Recommended Next Production</h4>
+                <div className="alert ok">
+                  <strong>{dailyReport.report.H_recommended_next_production?.recommended_title}</strong>
+                  <div className="muted mt" style={{ fontSize: 11.5 }}>
+                    Format: {dailyReport.report.H_recommended_next_production?.animation_format} · Engine: <code>{dailyReport.report.H_recommended_next_production?.recommended_engine}</code> · ₹0
+                  </div>
+                  <div className="muted mt" style={{ fontSize: 11.5 }}>{dailyReport.report.H_recommended_next_production?.reason}</div>
+                </div>
+                <h4>Active Engines (Local + Free Cloud)</h4>
+                <div className="muted" style={{ fontSize: 11.5 }}>
+                  {(dailyReport.report.D_selected_engines?.local_engines || []).map((e: any) => (
+                    <div key={e.id}>• <strong>{e.label}</strong> — {e.capabilities}</div>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
 
-          {(dailyReport.report.F_finished_videos || []).length > 0 && (
-            <div className="mt">
-              <h4>F. Finished Video Previews &amp; Verified MP4 Files</h4>
-              <div className="table-wrap mt">
+            {(dailyReport.report.F_finished_videos || []).length > 0 && (
+              <div className="mt">
+                <h4>Finished Verified Video Previews</h4>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Title</th><th>Role / Engine</th><th>Specs</th><th>QA</th><th>Preview</th></tr></thead>
+                    <tbody>
+                      {(dailyReport.report.F_finished_videos || []).slice(0, 6).map((v: any) => (
+                        <tr key={v.asset_id}>
+                          <td><strong>{v.title}</strong></td>
+                          <td className="muted">{v.asset_role} · {v.provider}</td>
+                          <td className="muted">{v.duration_sec}s · {v.width}×{v.height} · {v.size_mb} MB</td>
+                          <td>{v.qa_score !== null ? <span className={`badge ${v.qa_passed ? 'ok' : 'warn'}`}>{v.qa_score}</span> : '—'}</td>
+                          <td>{v.video_url ? <a className="btn sm" href={v.video_url} target="_blank" rel="noreferrer"><Play size={11} /> Play</a> : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {(dailyReport.report.G_failed_or_waiting_jobs || []).length > 0 && (
+              <div className="mt">
+                <h4>Failed / Quota-Waiting Jobs</h4>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Job</th><th>Status</th><th>Reason</th></tr></thead>
+                    <tbody>
+                      {(dailyReport.report.G_failed_or_waiting_jobs || []).slice(0, 6).map((j: any) => (
+                        <tr key={j.id}>
+                          <td className="muted">{j.job_type} ({j.id.slice(0, 8)})</td>
+                          <td><span className={`badge ${statusBadge(j.status)}`}>{j.status}</span></td>
+                          <td className="muted">{j.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="empty-state">No daily creator report yet. Click &quot;Scan YouTube Shorts&quot; or &quot;Scan Animation Formats&quot; above.</div>
+        )
+      )}
+
+      {section === 'radar' && (
+        shortsData?.report ? (
+          <div className="card">
+            <div className="row mb" style={{ justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0 }}>YouTube Shorts Trend Radar (Official Public RSS)</h3>
+              <div className="row">
+                <span className="badge ok">Feeds {shortsData.report.feeds_succeeded}/{shortsData.report.feeds_total}</span>
+                <span className="badge info">Shorts {shortsData.report.shorts_count}</span>
+                <span className="badge ok">Emerging {shortsData.report.emerging_count}</span>
+                <span className="badge warn">Old {shortsData.report.established_old_count}</span>
+                <span className="badge info">DB {shortsData.db_persisted_rows}</span>
+              </div>
+            </div>
+            <div className="muted mb" style={{ fontSize: 11.5 }}>
+              Last run: {shortsData.report.checked_at} · Scheduled jobs: {(shortsData.scheduled_jobs || []).length} · Unavailable public metrics: {(shortsData.report.unavailable_metrics || []).slice(0, 5).join(', ')}
+            </div>
+            <h4>Top 5 Original Concepts (Never Copied)</h4>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Concept</th><th>Category</th><th>Breakdown</th><th>Score</th><th>Conf.</th></tr></thead>
+                <tbody>
+                  {(shortsData.report.original_concepts_top5 || []).map((c: any) => (
+                    <tr key={c.title}>
+                      <td>
+                        <strong>{c.title}</strong>
+                        <div className="muted" style={{ fontSize: 11 }}>{c.rationale}</div>
+                        {c.source_url && <a href={c.source_url} target="_blank" rel="noreferrer" className="muted" style={{ fontSize: 11 }}>Ref: {c.inspired_by_channel} <ExternalLink size={10} /></a>}
+                      </td>
+                      <td><span className="badge info">{c.category}</span></td>
+                      <td className="muted">M:{c.ranking_breakdown?.trend_momentum} · O:{c.ranking_breakdown?.originality} · F:{c.ranking_breakdown?.production_feasibility}</td>
+                      <td><span className="badge ok">{c.score}/100</span></td>
+                      <td className="muted">{c.confidence}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <h4 className="mt">Discovered YouTube Videos &amp; Shorts ({(shortsData.report.candidates_sample || []).length})</h4>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Title / Source</th><th>Cat.</th><th>Bucket</th><th>Views</th><th>Vel. (vph)</th><th>Age (d)</th><th>Basis</th></tr></thead>
+                <tbody>
+                  {(shortsData.report.candidates_sample || []).map((v: any) => (
+                    <tr key={v.video_id || v.title}>
+                      <td>
+                        <a href={v.source_url} target="_blank" rel="noreferrer"><strong>{v.title}</strong> <ExternalLink size={10} /></a>
+                        <div className="muted" style={{ fontSize: 11 }}>{v.channel} · {v.is_short ? 'Short' : 'Video'} · {v.published_at?.slice(0, 10)}</div>
+                      </td>
+                      <td><span className="badge info">{v.category}</span></td>
+                      <td><span className={`badge ${v.trend_bucket === 'emerging' ? 'ok' : 'warn'}`}>{v.trend_bucket === 'emerging' ? 'EMERGING' : 'OLD'}</span></td>
+                      <td>{Number(v.views || 0).toLocaleString()}</td>
+                      <td>{Number(v.views_per_hour || 0).toLocaleString()}</td>
+                      <td>{v.age_days}</td>
+                      <td className="muted">{v.metric_basis === 'measured_historical_delta' ? 'MEASURED' : 'EST/AGE'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          <div className="empty-state">No Shorts radar scan cached yet. Click &quot;Scan YouTube Shorts&quot; above.</div>
+        )
+      )}
+
+      {section === 'search' && (
+        <div>
+          <div className="card mb">
+            <h3>Live Keyword Trend Search (Wikimedia, GDELT, YouTube Data API)</h3>
+            <div className="grid-3 mt">
+              <label className="field">Search Query
+                <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} />
+              </label>
+              <label className="field">Category Override
+                <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="">Auto-classify</option>
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="field">Language
+                <select className="select" value={language} onChange={(e) => setLanguage(e.target.value)}>
+                  {languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+                </select>
+              </label>
+            </div>
+            <button className="btn primary sm mt" onClick={discover} disabled={busy}>{busy ? 'Querying Live APIs...' : 'Scan Live Trends'}</button>
+          </div>
+          <div className="card">
+            <h3>Scored Content Opportunities ({ideas.length})</h3>
+            {ideas.length === 0 ? <div className="empty-state">No trend records yet. Click &quot;Scan Live Trends&quot; to fetch real public data.</div> : (
+              <div className="table-wrap">
                 <table>
-                  <thead><tr><th>Title</th><th>Role / Engine</th><th>Specs</th><th>QA</th><th>Preview</th></tr></thead>
+                  <thead><tr><th>Topic</th><th>Category</th><th>Source</th><th>Score</th><th>Action</th></tr></thead>
                   <tbody>
-                    {(dailyReport.report.F_finished_videos || []).slice(0, 6).map((v: any) => (
-                      <tr key={v.asset_id}>
-                        <td><strong>{v.title}</strong></td>
-                        <td className="muted" style={{ fontSize: 11 }}>{v.asset_role} · {v.provider}</td>
-                        <td className="muted" style={{ fontSize: 11 }}>{v.duration_sec}s · {v.width}×{v.height} · {v.size_mb} MB</td>
-                        <td>{v.qa_score !== null ? <span className={`badge ${v.qa_passed ? 'ok' : 'warn'}`}>{v.qa_score}</span> : '—'}</td>
-                        <td>{v.video_url ? <a className="btn sm" href={v.video_url} target="_blank" rel="noreferrer"><Play size={11} /> Play MP4</a> : '—'}</td>
+                    {ideas.map((i) => (
+                      <tr key={i.id}>
+                        <td>
+                          <strong>{i.title}</strong>
+                          <div className="muted" style={{ fontSize: 11 }}>{i.rationale}</div>
+                          {i.source_url && <a href={i.source_url} target="_blank" rel="noreferrer" className="muted" style={{ fontSize: 11 }}>Source <ExternalLink size={10} /></a>}
+                        </td>
+                        <td><span className="badge info">{i.category}</span></td>
+                        <td className="muted">{i.source}</td>
+                        <td><span className="badge ok">{i.opportunity_score}/100</span></td>
+                        <td>
+                          {i.status === 'promoted' ? <span className="badge ok">Promoted</span> : (
+                            <button className="btn sm primary" onClick={() => promote(i.id)}>Create Project</button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            </div>
-          )}
-
-          {(dailyReport.report.G_failed_or_waiting_jobs || []).length > 0 && (
-            <div className="mt">
-              <h4>G. Failed / Quota-Waiting Jobs (Actual Reasons)</h4>
-              <div className="table-wrap mt">
-                <table>
-                  <thead><tr><th>Job</th><th>Status</th><th>Actual Reason</th></tr></thead>
-                  <tbody>
-                    {(dailyReport.report.G_failed_or_waiting_jobs || []).slice(0, 6).map((j: any) => (
-                      <tr key={j.id}>
-                        <td className="muted" style={{ fontSize: 11 }}>{j.job_type} ({j.id.slice(0, 8)})</td>
-                        <td><span className={`badge ${statusBadge(j.status)}`}>{j.status}</span></td>
-                        <td className="muted" style={{ fontSize: 11 }}>{j.reason}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {shortsData?.report && (
-        <div className="card mt" style={{ border: '1px solid rgba(56,189,248,0.32)' }}>
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <h3>YouTube Shorts Trend Radar (₹0 Official Public RSS)</h3>
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <span className="badge ok">Feeds: {shortsData.report.feeds_succeeded}/{shortsData.report.feeds_total}</span>
-              <span className="badge info">Candidates: {shortsData.report.candidates_total}</span>
-              <span className="badge ok">Shorts: {shortsData.report.shorts_count}</span>
-              <span className="badge ok">Emerging: {shortsData.report.emerging_count}</span>
-              <span className="badge warn">Old Lifetime: {shortsData.report.established_old_count}</span>
-              <span className="badge info">DB Rows: {shortsData.db_persisted_rows}</span>
-            </div>
-          </div>
-          <div className="muted mt" style={{ fontSize: 11.5 }}>
-            Last run: {shortsData.report.checked_at} · Scheduled jobs: {(shortsData.scheduled_jobs || []).length} · Unavailable public metrics: {(shortsData.report.unavailable_metrics || []).slice(0, 5).join(', ')}
-          </div>
-          <h4 className="mt">Top 5 Original Concepts (Ranked — Never Copied)</h4>
-          <div className="table-wrap mt">
-            <table>
-              <thead><tr><th>Original Concept</th><th>Category</th><th>Momentum / Orig. / Feas.</th><th>Score</th><th>Confidence</th></tr></thead>
-              <tbody>
-                {(shortsData.report.original_concepts_top5 || []).map((c: any) => (
-                  <tr key={c.title}>
-                    <td>
-                      <strong>{c.title}</strong>
-                      <div className="muted" style={{ fontSize: 11.5 }}>{c.rationale}</div>
-                      {c.source_url && <a href={c.source_url} target="_blank" rel="noreferrer" className="muted" style={{ fontSize: 11 }}>Inspired by {c.inspired_by_channel} <ExternalLink size={10} /></a>}
-                    </td>
-                    <td><span className="badge info">{c.category}</span></td>
-                    <td className="muted" style={{ fontSize: 11 }}>M:{c.ranking_breakdown?.trend_momentum} · O:{c.ranking_breakdown?.originality} · F:{c.ranking_breakdown?.production_feasibility}</td>
-                    <td><span className="badge ok">{c.score}/100</span></td>
-                    <td className="muted" style={{ fontSize: 11 }}>{c.confidence}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <h4 className="mt">Actual Discovered YouTube Videos &amp; Shorts ({(shortsData.report.candidates_sample || []).length})</h4>
-          <div className="table-wrap mt">
-            <table>
-              <thead><tr><th>Title / Source</th><th>Cat.</th><th>Bucket</th><th>Views</th><th>Vel. (vph)</th><th>Age (d)</th><th>Basis</th></tr></thead>
-              <tbody>
-                {(shortsData.report.candidates_sample || []).map((v: any) => (
-                  <tr key={v.video_id || v.title}>
-                    <td>
-                      <a href={v.source_url} target="_blank" rel="noreferrer"><strong>{v.title}</strong> <ExternalLink size={10} /></a>
-                      <div className="muted" style={{ fontSize: 11 }}>{v.channel} · {v.is_short ? 'Short' : 'Video'} · {v.published_at?.slice(0, 10)}</div>
-                    </td>
-                    <td><span className="badge info">{v.category}</span></td>
-                    <td><span className={`badge ${v.trend_bucket === 'emerging' ? 'ok' : 'warn'}`}>{v.trend_bucket === 'emerging' ? 'EMERGING' : 'OLD'}</span></td>
-                    <td>{Number(v.views || 0).toLocaleString()}</td>
-                    <td>{Number(v.views_per_hour || 0).toLocaleString()}</td>
-                    <td>{v.age_days}</td>
-                    <td className="muted" style={{ fontSize: 10.5 }}>{v.metric_basis === 'measured_historical_delta' ? 'MEASURED' : 'EST/AGE'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            )}
           </div>
         </div>
       )}
-
-      <div className="card mt">
-        <h3>Scored Content Opportunities ({ideas.length})</h3>
-        {ideas.length === 0 ? <p className="muted">No trend records yet. Click &quot;Scan Live Trends&quot; to fetch real public data.</p> : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Topic</th><th>Category</th><th>Source</th><th>Score</th><th>Action</th></tr></thead>
-              <tbody>
-                {ideas.map((i) => (
-                  <tr key={i.id}>
-                    <td>
-                      <strong>{i.title}</strong>
-                      <div className="muted">{i.rationale}</div>
-                      {i.source_url && <a href={i.source_url} target="_blank" rel="noreferrer" className="muted">Source <ExternalLink size={10} /></a>}
-                    </td>
-                    <td><span className="badge info">{i.category}</span></td>
-                    <td className="muted">{i.source}</td>
-                    <td><span className="badge ok">{i.opportunity_score}/100</span></td>
-                    <td>
-                      {i.status === 'promoted' ? <span className="badge ok">Promoted</span> : (
-                        <button className="btn sm primary" onClick={() => promote(i.id)}>Create Project</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
     </div>
   );
 }
@@ -1901,7 +2065,8 @@ export function AnalyticsView() {
 /* -------------------------------------------------------------------------- */
 /* 11. PROVIDERS & RESOURCE SETTINGS                                          */
 /* -------------------------------------------------------------------------- */
-export function ProvidersView({ overview, onRefresh }: { overview: OverviewData | null; onRefresh: () => void }) {
+export function ProvidersView({ overview, onRefresh, onNavigate }: { overview: OverviewData | null; onRefresh: () => void; onNavigate?: (t: TabId) => void }) {
+  const [section, setSection] = useState<'keys' | 'routing' | 'usage'>('keys');
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [matrix, setMatrix] = useState<any[]>([]);
   const [research, setResearch] = useState<any[]>([]);
@@ -1936,274 +2101,251 @@ export function ProvidersView({ overview, onRefresh }: { overview: OverviewData 
     await load();
   };
 
-  const cleanup = async () => {
-    const res = await api.cleanupTmp();
-    setMsg(`Cleaned ${res.removed_files} temporary file(s), freed ${(res.freed_bytes / 1024).toFixed(1)} KB.`);
-  };
-
   return (
     <div>
-      <div className="card">
+      <div className="card compact mb">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h3>Provider Intelligence Control Centre (Strict ₹0 Mode)</h3>
           <div className="row">
-            <button className="btn sm primary" onClick={evalAll}>Re-evaluate Providers</button>
-            <button className="btn sm" onClick={cleanup}>Cleanup Temp Files</button>
-            <button className="btn sm" onClick={() => { load(); onRefresh(); }}><RefreshCw size={13} /> Refresh</button>
+            <span className="badge ok"><ShieldAlert size={11} /> Paid APIs Hard-Blocked</span>
+            <span className={`badge ${ollama.online ? 'ok' : 'warn'}`}>Ollama: {ollama.online ? `Online (${ollama.models.length})` : 'Offline'}</span>
+            {overview && (
+              <label className="row muted" style={{ cursor: 'pointer', fontSize: 12 }}>
+                <input type="checkbox" checked={overview.workspace.monetized_channel} onChange={(e) => api.updateWorkspace({ monetized_channel: e.target.checked }).then(onRefresh)} />
+                Monetized Channel Mode
+              </label>
+            )}
+          </div>
+          <div className="row">
+            <button className="btn sm primary" onClick={evalAll}>Re-evaluate</button>
+            {onNavigate && <button className="btn sm" onClick={() => onNavigate('resources')}>Hardware &amp; Cleanup →</button>}
+            <button className="btn sm ghost" onClick={() => { load(); onRefresh(); }} title="Refresh"><RefreshCw size={12} /></button>
           </div>
         </div>
-        {msg && <div className="alert ok mt">{msg}</div>}
-        <div className="row mt">
-          <span className="badge ok"><ShieldAlert size={12} /> Paid APIs Hard-Blocked</span>
-          <span className={`badge ${ollama.online ? 'ok' : 'warn'}`}>Ollama: {ollama.online ? `Online (${ollama.models.length} models)` : 'Offline'}</span>
-          {overview && (
-            <label className="row muted" style={{ cursor: 'pointer' }}>
-              <input type="checkbox" checked={overview.workspace.monetized_channel} onChange={(e) => api.updateWorkspace({ monetized_channel: e.target.checked }).then(onRefresh)} />
-              Monetized Channel Mode (blocks non-commercial assets)
-            </label>
-          )}
-        </div>
+        {msg && <div className="alert ok mt" style={{ marginBottom: 0 }}>{msg}</div>}
       </div>
 
-      {creds.length > 0 && (
-        <div className="card mt">
-          <h3>Secure Encrypted API Key Manager (Local Fernet Store, ₹0)</h3>
-          <p className="muted" style={{ marginTop: 4 }}>
-            Keys are encrypted on your laptop in <code>storage/secrets/provider_keys.enc</code> (Git-ignored). Plaintext keys are{' '}
-            <strong>never</strong> returned to the browser or printed in logs. One-time setup — CAIF routes each task automatically.
-          </p>
-          {credMsg && <div className="alert info mt">{credMsg}</div>}
-          <div className="table-wrap mt">
-            <table>
-              <thead><tr><th>Free Provider (No Card)</th><th>Key Input (Masked)</th><th>Status</th><th>Enabled</th><th>Actions</th></tr></thead>
-              <tbody>
-                {creds.map((c) => {
-                  const fields = Object.keys(c.fields || {});
-                  return (
-                    <tr key={c.provider_id}>
-                      <td>
-                        <strong>{c.label}</strong>
-                        <div className="muted" style={{ fontSize: 11 }}>
-                          <a href={c.docs} target="_blank" rel="noreferrer">Official free key portal</a>
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'grid', gap: 4 }}>
-                          {fields.map((fname) => (
+      <div className="tab-bar" role="tablist">
+        <button className={`tab-item ${section === 'keys' ? 'active' : ''}`} onClick={() => setSection('keys')}>API Keys &amp; Eligibility ({providers.length})</button>
+        <button className={`tab-item ${section === 'routing' ? 'active' : ''}`} onClick={() => setSection('routing')}>Cloud GPU &amp; Routing Matrix</button>
+        <button className={`tab-item ${section === 'usage' ? 'active' : ''}`} onClick={() => setSection('usage')}>Usage &amp; Quotas ({usage.length})</button>
+      </div>
+
+      {section === 'keys' && (
+        <div>
+          {creds.length > 0 && (
+            <div className="card mb">
+              <h3>Encrypted API Key Manager (Local Fernet Store, ₹0)</h3>
+              <p className="muted">Stored encrypted in <code>storage/secrets/provider_keys.enc</code>. Plaintext keys never leave the backend.</p>
+              {credMsg && <div className="alert info mt">{credMsg}</div>}
+              <div className="table-wrap mt">
+                <table>
+                  <thead><tr><th>Free Provider</th><th>Key Input</th><th>Status</th><th>Enabled</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {creds.map((c) => {
+                      const fields = Object.keys(c.fields || {});
+                      return (
+                        <tr key={c.provider_id}>
+                          <td>
+                            <strong>{c.label}</strong>
+                            <div className="muted" style={{ fontSize: 11 }}><a href={c.docs} target="_blank" rel="noreferrer">Official free portal</a></div>
+                          </td>
+                          <td>
+                            <div style={{ display: 'grid', gap: 4 }}>
+                              {fields.map((fname) => (
+                                <input
+                                  key={fname}
+                                  className="input"
+                                  type="password"
+                                  autoComplete="off"
+                                  placeholder={c.fields[fname].configured ? `${fname} (${c.fields[fname].masked_hint})` : `Paste ${fname}`}
+                                  value={draftKeys[c.provider_id]?.[fname] || ''}
+                                  onChange={(e) => setDraftKeys((prev) => ({
+                                    ...prev,
+                                    [c.provider_id]: { ...(prev[c.provider_id] || {}), [fname]: e.target.value },
+                                  }))}
+                                  style={{ minWidth: 190 }}
+                                />
+                              ))}
+                            </div>
+                          </td>
+                          <td><span className={`badge ${c.configured ? 'ok' : 'info'}`}>{c.configured ? 'Configured' : 'Not set'}</span></td>
+                          <td>
                             <input
-                              key={fname}
-                              type="password"
-                              autoComplete="off"
-                              placeholder={c.fields[fname].configured ? `${fname} (${c.fields[fname].masked_hint})` : `Paste ${fname}`}
-                              value={draftKeys[c.provider_id]?.[fname] || ''}
-                              onChange={(e) => setDraftKeys((prev) => ({
-                                ...prev,
-                                [c.provider_id]: { ...(prev[c.provider_id] || {}), [fname]: e.target.value },
-                              }))}
-                              style={{ minWidth: 200 }}
-                            />
-                          ))}
-                        </div>
-                      </td>
-                      <td>
-                        <span className={`badge ${c.configured ? 'ok' : 'info'}`}>{c.configured ? 'Configured' : 'Not set'}</span>
-                      </td>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={Boolean(c.enabled)}
-                          onChange={async (e) => {
-                            await api.saveProviderCredential({ provider_id: c.provider_id, enabled: e.target.checked });
-                            setCredMsg(`${c.provider_id} ${e.target.checked ? 'enabled' : 'disabled'}.`);
-                            await load();
-                          }}
-                        />
-                      </td>
-                      <td>
-                        <div className="row" style={{ gap: 4 }}>
-                          <button
-                            className="btn sm primary"
-                            onClick={async () => {
-                              const vals = draftKeys[c.provider_id] || {};
-                              try {
-                                await api.saveProviderCredential({ provider_id: c.provider_id, values: vals, enabled: true });
-                                setDraftKeys((prev) => ({ ...prev, [c.provider_id]: {} }));
-                                setCredMsg(`Encrypted & saved ${c.provider_id} locally.`);
-                                await load();
-                              } catch (err: any) {
-                                setCredMsg(`Save failed: ${err.message}`);
-                              }
-                            }}
-                          >Save</button>
-                          <button
-                            className="btn sm"
-                            onClick={async () => {
-                              setCredMsg(`Testing ${c.provider_id}...`);
-                              const r = await api.testProviderCredential(c.provider_id);
-                              setCredMsg(r.ok ? `${c.provider_id} ONLINE (${r.model || r.message || 'ok'})` : `${c.provider_id} test failed: ${r.error}`);
-                            }}
-                          >Test</button>
-                          {c.configured && (
-                            <button
-                              className="btn sm danger"
-                              onClick={async () => {
-                                await api.revokeProviderCredential(c.provider_id);
-                                setCredMsg(`Revoked local key for ${c.provider_id}.`);
+                              type="checkbox"
+                              checked={Boolean(c.enabled)}
+                              onChange={async (e) => {
+                                await api.saveProviderCredential({ provider_id: c.provider_id, enabled: e.target.checked });
+                                setCredMsg(`${c.provider_id} ${e.target.checked ? 'enabled' : 'disabled'}.`);
                                 await load();
                               }}
-                            >Revoke</button>
-                          )}
-                        </div>
-                      </td>
+                            />
+                          </td>
+                          <td>
+                            <div className="row" style={{ gap: 4 }}>
+                              <button className="btn sm primary" onClick={async () => {
+                                const vals = draftKeys[c.provider_id] || {};
+                                try {
+                                  await api.saveProviderCredential({ provider_id: c.provider_id, values: vals, enabled: true });
+                                  setDraftKeys((prev) => ({ ...prev, [c.provider_id]: {} }));
+                                  setCredMsg(`Encrypted & saved ${c.provider_id} locally.`);
+                                  await load();
+                                } catch (err: any) {
+                                  setCredMsg(`Save failed: ${err.message}`);
+                                }
+                              }}>Save</button>
+                              <button className="btn sm" onClick={async () => {
+                                setCredMsg(`Testing ${c.provider_id}...`);
+                                const r = await api.testProviderCredential(c.provider_id);
+                                setCredMsg(r.ok ? `${c.provider_id} ONLINE (${r.model || r.message || 'ok'})` : `${c.provider_id} test failed: ${r.error}`);
+                              }}>Test</button>
+                              {c.configured && (
+                                <button className="btn sm danger" onClick={async () => {
+                                  await api.revokeProviderCredential(c.provider_id);
+                                  setCredMsg(`Revoked local key for ${c.provider_id}.`);
+                                  await load();
+                                }}>Revoke</button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="card">
+            <h3>Provider Eligibility Registry ({providers.length})</h3>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Provider</th><th>Capability</th><th>Tier</th><th>Billing</th><th>Status</th><th>Notes</th></tr></thead>
+                <tbody>
+                  {providers.map((p) => (
+                    <tr key={p.provider_id}>
+                      <td><strong>{p.name}</strong></td>
+                      <td>{p.capability}</td>
+                      <td><span className="badge info">{p.tier}</span></td>
+                      <td>{p.requires_billing ? <span className="badge danger">Paid</span> : <span className="badge ok">Free</span>}</td>
+                      <td><span className={`badge ${statusBadge(p.status)}`}>{p.status}</span></td>
+                      <td className="muted">{p.unavailable_reason || p.notes}</td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
-      {cloudVideo.length > 0 && (
-        <div className="card mt">
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h3>Free Cloud GPU Realistic Human Video Workers (₹0)</h3>
-            <button
-              className="btn sm primary"
-              onClick={async () => {
-                try {
-                  const res = await api.exportCloudVideoPromptPack({});
-                  setCloudMsg(`Exported ${res.scene_count} realistic scene prompts to ${res.saved_to}`);
-                } catch (e: any) {
-                  setCloudMsg(`Prompt pack export failed: ${e.message}`);
-                }
-              }}
-            >
-              Export Prompt Pack JSON
-            </button>
-          </div>
-          <p className="muted" style={{ marginTop: 6 }}>
-            Intel UHD 620 cannot run photorealistic video diffusion locally. Use our turnkey free notebook{' '}
-            <code>notebooks/caif_free_gpu_video_worker.ipynb</code> on <strong>Kaggle Dual T4 (~30 hrs/wk free)</strong> or{' '}
-            <strong>Google Colab Free T4</strong> (Wan 2.2 Apache-2.0 / LTX-Video), then stitch clips with CAIF&apos;s verified Hindi multi-voice audio.
-          </p>
-          <div className="row mt" style={{ gap: 8 }}>
-            <input
-              placeholder="Paste trycloudflare URL from Colab/Kaggle (optional)"
-              value={colabUrl}
-              onChange={(e) => setColabUrl(e.target.value)}
-              style={{ flex: 1, minWidth: 260 }}
-            />
-            <button
-              className="btn sm"
-              onClick={async () => {
-                setCloudMsg('Testing free cloud GPU endpoint...');
-                const res = await api.testCloudVideoEndpoint(colabUrl);
-                setCloudMsg(res.ok ? `Worker ONLINE: ${res.worker?.model} on ${res.worker?.gpu}` : `Not connected: ${res.error}`);
-              }}
-            >
-              Test Endpoint
-            </button>
-          </div>
-          {cloudMsg && <div className="alert info mt">{cloudMsg}</div>}
-          <div className="table-wrap mt">
-            <table>
-              <thead><tr><th>Free Option</th><th>License</th><th>Credit Card?</th><th>Status</th><th>How to Use</th></tr></thead>
-              <tbody>
-                {cloudVideo.map((c) => (
-                  <tr key={c.id}>
-                    <td><strong>{c.name}</strong></td>
-                    <td className="muted">{c.license}</td>
-                    <td><span className="badge ok">No</span></td>
-                    <td><span className={`badge ${c.status === 'configured' ? 'ok' : 'info'}`}>{c.status}</span></td>
-                    <td className="muted">{c.notes}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      {section === 'routing' && (
+        <div>
+          {cloudVideo.length > 0 && (
+            <div className="card mb">
+              <div className="row mb" style={{ justifyContent: 'space-between' }}>
+                <h3 style={{ margin: 0 }}>Free Cloud GPU Video Workers (₹0)</h3>
+                <button className="btn sm primary" onClick={async () => {
+                  try {
+                    const res = await api.exportCloudVideoPromptPack({});
+                    setCloudMsg(`Exported ${res.scene_count} realistic scene prompts to ${res.saved_to}`);
+                  } catch (e: any) {
+                    setCloudMsg(`Prompt pack export failed: ${e.message}`);
+                  }
+                }}>Export Prompt Pack JSON</button>
+              </div>
+              <p className="muted">Connect a free Kaggle/Colab worker notebook (<code>notebooks/caif_free_gpu_video_worker.ipynb</code>) running Wan 2.2 / LTX-Video.</p>
+              <div className="row mt" style={{ gap: 8 }}>
+                <input className="input" placeholder="Paste trycloudflare URL from Colab/Kaggle (optional)" value={colabUrl} onChange={(e) => setColabUrl(e.target.value)} style={{ flex: 1, minWidth: 240 }} />
+                <button className="btn sm" onClick={async () => {
+                  setCloudMsg('Testing free cloud GPU endpoint...');
+                  const res = await api.testCloudVideoEndpoint(colabUrl);
+                  setCloudMsg(res.ok ? `Worker ONLINE: ${res.worker?.model} on ${res.worker?.gpu}` : `Not connected: ${res.error}`);
+                }}>Test Endpoint</button>
+              </div>
+              {cloudMsg && <div className="alert info mt">{cloudMsg}</div>}
+              <div className="table-wrap mt">
+                <table>
+                  <thead><tr><th>Free Option</th><th>License</th><th>Card?</th><th>Status</th><th>Notes</th></tr></thead>
+                  <tbody>
+                    {cloudVideo.map((c) => (
+                      <tr key={c.id}>
+                        <td><strong>{c.name}</strong></td>
+                        <td className="muted">{c.license}</td>
+                        <td><span className="badge ok">No</span></td>
+                        <td><span className={`badge ${c.status === 'configured' ? 'ok' : 'info'}`}>{c.status}</span></td>
+                        <td className="muted">{c.notes}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {matrix.length > 0 && (
+            <div className="card mb">
+              <h3>14-Capability Multi-Provider Selection Matrix</h3>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Capability</th><th>Selected Best Free Provider</th><th>Eligible / Total</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {matrix.map((c) => (
+                      <tr key={c.capability_id}>
+                        <td><strong>{c.capability_name}</strong></td>
+                        <td>{c.selected_provider ? <code>{c.selected_provider}</code> : <span className="muted">None available (honestly queued)</span>}</td>
+                        <td>{c.eligible_count} / {c.total_providers}</td>
+                        <td><span className={`badge ${c.status === 'AVAILABLE' ? 'ok' : 'warn'}`}>{c.status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {research.length > 0 && (
+            <div className="card">
+              <h3>Ecosystem Research Audit (2026)</h3>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Platform / Model</th><th>Capabilities</th><th>Cost Tier</th><th>Hardware</th><th>License</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {research.map((r) => (
+                      <tr key={r.platform}>
+                        <td><strong>{r.platform}</strong><div className="muted" style={{ fontSize: 11 }}>{r.integration}</div></td>
+                        <td className="muted">{r.capabilities}</td>
+                        <td>{r.cost_tier}</td>
+                        <td className="muted">{r.hardware}</td>
+                        <td className="muted">{r.license}</td>
+                        <td><span className={`badge ${r.caif_status === 'WORKS_NOW' ? 'ok' : (r.caif_status === 'NEEDS_INTEGRATION' ? 'info' : (r.caif_status === 'PAID_DISABLED' ? 'danger' : 'warn'))}`}>{r.caif_status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {matrix.length > 0 && (
-        <div className="card mt">
-          <h3>14-Capability Multi-Provider Selection Matrix</h3>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Capability</th><th>Selected Best Free Provider</th><th>Eligible / Total</th><th>Status</th></tr></thead>
-              <tbody>
-                {matrix.map((c) => (
-                  <tr key={c.capability_id}>
-                    <td><strong>{c.capability_name}</strong></td>
-                    <td>{c.selected_provider ? <code>{c.selected_provider}</code> : <span className="muted">None available (honestly queued)</span>}</td>
-                    <td>{c.eligible_count} / {c.total_providers}</td>
-                    <td><span className={`badge ${c.status === 'AVAILABLE' ? 'ok' : 'warn'}`}>{c.status}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      <div className="card mt">
-        <h3>Provider Eligibility Registry ({providers.length})</h3>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Provider</th><th>Capability</th><th>Tier</th><th>Billing?</th><th>Status</th><th>Notes</th></tr></thead>
-            <tbody>
-              {providers.map((p) => (
-                <tr key={p.provider_id}>
-                  <td><strong>{p.name}</strong></td>
-                  <td>{p.capability}</td>
-                  <td><span className="badge info">{p.tier}</span></td>
-                  <td>{p.requires_billing ? <span className="badge danger">Paid</span> : <span className="badge ok">Free</span>}</td>
-                  <td><span className={`badge ${statusBadge(p.status)}`}>{p.status}</span></td>
-                  <td className="muted">{p.unavailable_reason || p.notes}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {research.length > 0 && (
-        <div className="card mt">
-          <h3>Verified Open-Source &amp; Cloud Ecosystem Research (2026 Audit)</h3>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Platform / Model</th><th>Capabilities</th><th>Free vs Paid</th><th>Hardware</th><th>License</th><th>API / Auth</th><th>CAIF Status</th></tr></thead>
-              <tbody>
-                {research.map((r) => (
-                  <tr key={r.platform}>
-                    <td><strong>{r.platform}</strong><div className="muted">{r.integration}</div></td>
-                    <td className="muted">{r.capabilities}</td>
-                    <td>{r.cost_tier}</td>
-                    <td className="muted">{r.hardware}</td>
-                    <td className="muted">{r.license}</td>
-                    <td className="muted">{r.api_auth}</td>
-                    <td><span className={`badge ${r.caif_status === 'WORKS_NOW' ? 'ok' : (r.caif_status === 'NEEDS_INTEGRATION' ? 'info' : (r.caif_status === 'PAID_DISABLED' ? 'danger' : 'warn'))}`}>{r.caif_status}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {usage.length > 0 && (
-        <div className="card mt">
+      {section === 'usage' && (
+        <div className="card">
           <h3>Daily Usage &amp; Cooldown Ledger</h3>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Provider</th><th>Date (UTC)</th><th>Requests</th><th>Errors</th><th>Cooldown</th></tr></thead>
-              <tbody>
-                {usage.map((u, i) => (
-                  <tr key={i}><td>{u.provider_id}</td><td>{u.usage_date}</td><td>{u.request_count}</td><td>{u.error_count}</td><td className="muted">{u.cooldown_until || 'None'}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {usage.length === 0 ? (
+            <div className="empty-state">No external provider usage recorded yet today.</div>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Provider</th><th>Date (UTC)</th><th>Requests</th><th>Errors</th><th>Cooldown</th></tr></thead>
+                <tbody>
+                  {usage.map((u, i) => (
+                    <tr key={i}><td>{u.provider_id}</td><td>{u.usage_date}</td><td>{u.request_count}</td><td>{u.error_count}</td><td className="muted">{u.cooldown_until || 'None'}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

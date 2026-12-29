@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, Music2, RefreshCw, Sliders, Sparkles } from 'lucide-react';
 import { api } from '../api';
-import type { CategoryInfo } from '../types';
+import type { CategoryInfo, TabId } from '../types';
 
-export function ChannelsView() {
+export function ChannelsView({ onNavigate }: { onNavigate?: (t: TabId) => void } = {}) {
   const [data, setData] = useState<any>({ channels: [] });
   const [msg, setMsg] = useState('');
 
@@ -36,32 +36,22 @@ export function ChannelsView() {
           <button className="btn primary sm" onClick={connectPrimary}>Connect &amp; Inspect Existing YouTube Channel</button>
         </div>
         <p className="muted">CAIF uses your <strong>existing YouTube channel</strong> as the primary channel and organizes content into 3 playlists (future multi-channel split recommended only when real analytics justify it).</p>
-        <div className="row mt" style={{ gap: 16 }}>
-          <label className="row muted" style={{ cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={Boolean(data.autonomous_production_enabled)}
-              onChange={(e) => api.updateWorkspace({ autonomous_production_enabled: e.target.checked }).then(load)}
-            />
-            Autonomous Production (no routine approvals)
-          </label>
-          <label className="row muted" style={{ cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={Boolean(data.auto_publish_enabled)}
-              onChange={(e) => api.updateWorkspace({ auto_publish_enabled: e.target.checked }).then(load)}
-            />
-            Auto-Publish (private-first)
-          </label>
-          <label className="row muted" style={{ cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={Boolean(data.autonomous_public_publish_authorized)}
-              disabled={!data.auto_publish_enabled}
-              onChange={(e) => api.updateWorkspace({ autonomous_public_publish_authorized: e.target.checked, default_publish_privacy: e.target.checked ? 'public' : 'private' }).then(load)}
-            />
-            Explicitly Authorize Autonomous PUBLIC Publishing
-          </label>
+        <div className="row mt" style={{ justifyContent: 'space-between', gap: 10 }}>
+          <div className="row" style={{ gap: 6 }}>
+            <span className={`badge ${data.autonomous_production_enabled ? 'ok' : 'info'}`}>
+              Auto-Production: {data.autonomous_production_enabled ? 'ON' : 'OFF'}
+            </span>
+            <span className={`badge ${data.auto_publish_enabled ? 'ok' : 'warn'}`}>
+              Auto-Publish: {data.auto_publish_enabled ? 'ON (private-first)' : 'OFF'}
+            </span>
+            <span className={`badge ${data.autonomous_public_publish_authorized ? 'danger' : 'ok'}`}>
+              Public Auto-Publish: {data.autonomous_public_publish_authorized ? 'AUTHORIZED' : 'DISABLED'}
+            </span>
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            {onNavigate && <button className="btn sm" onClick={() => onNavigate('publishing')}>Publishing Queue →</button>}
+            {onNavigate && <button className="btn sm ghost" onClick={() => onNavigate('settings')}>Policy Settings →</button>}
+          </div>
         </div>
       </div>
       {msg && <div className="alert ok">{msg}</div>}

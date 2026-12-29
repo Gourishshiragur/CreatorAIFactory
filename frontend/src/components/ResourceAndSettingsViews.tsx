@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HardDrive, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { api } from '../api';
-import type { OverviewData } from '../types';
+import type { OverviewData, TabId } from '../types';
 
-export function ResourceManagerView() {
+export function ResourceManagerView({ onNavigate }: { onNavigate?: (t: TabId) => void } = {}) {
+  const [section, setSection] = useState<'hardware' | 'compute' | 'discovery'>('hardware');
   const [res, setRes] = useState<any>(null);
   const [tools, setTools] = useState<any>(null);
   const [toolReg, setToolReg] = useState<any>(null);
@@ -68,428 +69,378 @@ export function ResourceManagerView() {
   const hw = res?.hardware;
   return (
     <div>
-      <div className="card mb">
+      <div className="card compact mb">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h3><HardDrive size={15} style={{ verticalAlign: -2 }} /> Local Hardware &amp; Media Tool Resources</h3>
           <div className="row">
-            <button className="btn sm" disabled={busy} onClick={cleanup}><Trash2 size={13} /> Clean Temp Files</button>
-            <button className="btn sm primary" disabled={busy} onClick={() => load(true)}><RefreshCw size={13} /> Recheck Tools</button>
+            <HardDrive size={15} />
+            <strong>Resource Managers</strong>
+            {hw && <span className="badge info">{hw.cpu_count}T · {Math.round(hw.free_ram_mb)} MB free · D:\ {Number(hw.disk_d_free_gb || 0).toFixed(1)} GB</span>}
+          </div>
+          <div className="row">
+            <button className="btn sm" disabled={busy} onClick={cleanup}><Trash2 size={12} /> Clean Temp Files</button>
+            <button className="btn sm primary" disabled={busy} onClick={() => load(true)}><RefreshCw size={12} /> Recheck</button>
+            {onNavigate && <button className="btn sm" onClick={() => onNavigate('providers')}>API Keys →</button>}
           </div>
         </div>
-        {msg && <div className="alert ok mt">{msg}</div>}
-        {hw && (
-          <div className="grid-4 mt">
-            <div className="card" style={{ background: 'var(--surface-2)' }}>
-              <div className="kpi-lbl">CPU Threads</div>
-              <div className="kpi-val">{hw.cpu_count}</div>
-              <div className="muted">{hw.os}</div>
-            </div>
-            <div className="card" style={{ background: 'var(--surface-2)' }}>
-              <div className="kpi-lbl">Free / Total RAM</div>
-              <div className="kpi-val">{Math.round(hw.free_ram_mb)} MB</div>
-              <div className="muted">{Math.round(hw.total_ram_mb)} MB total ({hw.used_ram_pct}% used)</div>
-            </div>
-            <div className="card" style={{ background: 'var(--surface-2)' }}>
-              <div className="kpi-lbl">D:\ Free Disk</div>
-              <div className="kpi-val">{Number(hw.disk_d_free_gb || 0).toFixed(1)} GB</div>
-              <div className="muted">C:\ free: {Number(hw.disk_c_free_gb || 0).toFixed(1)} GB</div>
-            </div>
-            <div className="card" style={{ background: 'var(--surface-2)' }}>
-              <div className="kpi-lbl">GPU / Acceleration</div>
-              <div className="kpi-val" style={{ fontSize: 16 }}>{hw.has_cuda ? 'CUDA GPU' : 'CPU / UHD'}</div>
-              <div className="muted">{hw.gpu_summary || 'Integrated Graphics'}</div>
-            </div>
-          </div>
-        )}
+        {msg && <div className="alert ok mt" style={{ marginBottom: 0 }}>{msg}</div>}
       </div>
 
-      <div className="grid-2">
-        <div className="card">
-          <h3>Verified Rendering Executables</h3>
-          {tools ? (
-            <div style={{ display: 'grid', gap: 10 }}>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <strong>Blender</strong>
-                <span className={`badge ${tools.blender_installed ? 'ok' : 'danger'}`}>{tools.blender_installed ? tools.blender_version : 'Missing'}</span>
-              </div>
-              <div className="muted"><code>{tools.blender_path || tools.blender_error || 'Not found'}</code></div>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <strong>FFmpeg</strong>
-                <span className={`badge ${tools.ffmpeg_installed ? 'ok' : 'danger'}`}>{tools.ffmpeg_installed ? tools.ffmpeg_version : 'Missing'}</span>
-              </div>
-              <div className="muted"><code>{tools.ffmpeg_path || tools.ffmpeg_error || 'Not found'}</code></div>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <strong>FFprobe</strong>
-                <span className={`badge ${tools.ffprobe_installed ? 'ok' : 'danger'}`}>{tools.ffprobe_installed ? tools.ffprobe_version : 'Missing'}</span>
-              </div>
-              <div className="muted"><code>{tools.ffprobe_path || tools.ffprobe_error || 'Not found'}</code></div>
-            </div>
-          ) : <div className="muted">Checking executables...</div>}
-        </div>
-
-        <div className="card">
-          <h3>Local Ollama Runtime</h3>
-          {res?.ollama ? (
-            <div>
-              <span className={`badge ${res.ollama.online ? 'ok' : 'warn'}`}>{res.ollama.online ? 'Ollama ONLINE' : 'Ollama Offline'}</span>
-              {res.ollama.error && <div className="muted mt">{res.ollama.error}</div>}
-              <div className="row mt" style={{ gap: 6 }}>
-                {(res.ollama.models || []).length > 0
-                  ? res.ollama.models.map((m: string) => <span key={m} className="badge info">{m}</span>)
-                  : <span className="muted">No active models reported while Ollama server is stopped.</span>}
-              </div>
-              <div className="muted mt" style={{ fontSize: 12 }}>
-                Recommended heavy concurrency: <strong>{res.recommended_concurrency ?? 1}</strong> (protects 16 GB RAM from OOM).
-              </div>
-            </div>
-          ) : <div className="muted">Loading Ollama status...</div>}
-        </div>
+      <div className="tab-bar" role="tablist">
+        <button className={`tab-item ${section === 'hardware' ? 'active' : ''}`} onClick={() => setSection('hardware')}>Hardware &amp; Tools</button>
+        <button className={`tab-item ${section === 'compute' ? 'active' : ''}`} onClick={() => setSection('compute')}>Compute &amp; Workers</button>
+        <button className={`tab-item ${section === 'discovery' ? 'active' : ''}`} onClick={() => setSection('discovery')}>External Discovery &amp; Models</button>
       </div>
 
-      {res?.jobs_summary && (
-        <div className="grid-2 mt">
-          <div className="card">
-            <h3>Active, Queued &amp; Blocked Jobs</h3>
-            <div className="row" style={{ gap: 8, marginBottom: 8 }}>
-              <span className="badge info">Active: {res.jobs_summary.active?.length || 0}</span>
-              <span className="badge warn">Queued: {res.jobs_summary.queued?.length || 0}</span>
-              <span className="badge danger">Blocked/Failed: {res.jobs_summary.blocked?.length || 0}</span>
+      {section === 'hardware' && (
+        <div>
+          {hw && (
+            <div className="grid-4 mb">
+              <div className="kpi-card">
+                <div className="kpi-lbl">CPU Threads</div>
+                <div className="kpi-val">{hw.cpu_count}</div>
+                <div className="kpi-sub">{hw.os}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-lbl">Free / Total RAM</div>
+                <div className="kpi-val">{Math.round(hw.free_ram_mb)} MB</div>
+                <div className="kpi-sub">{Math.round(hw.total_ram_mb)} MB ({hw.used_ram_pct}% used)</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-lbl">D:\ Free Disk</div>
+                <div className="kpi-val">{Number(hw.disk_d_free_gb || 0).toFixed(1)} GB</div>
+                <div className="kpi-sub">C:\ free: {Number(hw.disk_c_free_gb || 0).toFixed(1)} GB</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-lbl">GPU</div>
+                <div className="kpi-val" style={{ fontSize: 16 }}>{hw.has_cuda ? 'CUDA GPU' : 'CPU / UHD'}</div>
+                <div className="kpi-sub">{hw.gpu_summary || 'Integrated Graphics'}</div>
+              </div>
             </div>
-            {(res.jobs_summary.blocked || []).length > 0 ? (
-              <div style={{ display: 'grid', gap: 6 }}>
-                {res.jobs_summary.blocked.slice(0, 6).map((j: any) => (
-                  <div key={j.id} className="muted" style={{ fontSize: 12, borderLeft: '2px solid #f59e0b', paddingLeft: 8 }}>
-                    <strong>{j.type}</strong> ({j.status}): {j.reason}
+          )}
+
+          <div className="grid-2 mb">
+            <div className="card">
+              <h3>Verified Rendering Executables</h3>
+              {tools ? (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <strong>Blender</strong>
+                    <span className={`badge ${tools.blender_installed ? 'ok' : 'danger'}`}>{tools.blender_installed ? tools.blender_version : 'Missing'}</span>
                   </div>
+                  <div className="muted"><code>{tools.blender_path || tools.blender_error || 'Not found'}</code></div>
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <strong>FFmpeg</strong>
+                    <span className={`badge ${tools.ffmpeg_installed ? 'ok' : 'danger'}`}>{tools.ffmpeg_installed ? tools.ffmpeg_version : 'Missing'}</span>
+                  </div>
+                  <div className="muted"><code>{tools.ffmpeg_path || tools.ffmpeg_error || 'Not found'}</code></div>
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <strong>FFprobe</strong>
+                    <span className={`badge ${tools.ffprobe_installed ? 'ok' : 'danger'}`}>{tools.ffprobe_installed ? tools.ffprobe_version : 'Missing'}</span>
+                  </div>
+                  <div className="muted"><code>{tools.ffprobe_path || tools.ffprobe_error || 'Not found'}</code></div>
+                </div>
+              ) : <div className="muted">Checking executables...</div>}
+            </div>
+
+            <div className="card">
+              <h3>Local Ollama Runtime</h3>
+              {res?.ollama ? (
+                <div>
+                  <span className={`badge ${res.ollama.online ? 'ok' : 'warn'}`}>{res.ollama.online ? 'Ollama ONLINE' : 'Ollama Offline'}</span>
+                  {res.ollama.error && <div className="muted mt">{res.ollama.error}</div>}
+                  <div className="row mt" style={{ gap: 6 }}>
+                    {(res.ollama.models || []).length > 0
+                      ? res.ollama.models.map((m: string) => <span key={m} className="badge info">{m}</span>)
+                      : <span className="muted">No active models reported while Ollama server is stopped.</span>}
+                  </div>
+                  <div className="muted mt">Recommended heavy concurrency: <strong>{res.recommended_concurrency ?? 1}</strong> (protects 16 GB RAM).</div>
+                </div>
+              ) : <div className="muted">Loading Ollama status...</div>}
+            </div>
+          </div>
+
+          {toolReg?.tools && (
+            <div className="card">
+              <div className="row mb" style={{ justifyContent: 'space-between' }}>
+                <h3 style={{ margin: 0 }}>Open-Source Tool Registry (CPU-First, ₹0)</h3>
+                <div className="row">
+                  <span className="badge ok">Operational: {toolReg.operational_count}</span>
+                  <span className="badge info">Installed: {toolReg.installed_count}</span>
+                  <span className="badge warn">Deferred: {toolReg.deferred_count}</span>
+                </div>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Tool</th><th>Category</th><th>Agents</th><th>License / Req</th><th>Health</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {toolReg.tools.map((t: any) => (
+                      <tr key={t.tool_id}>
+                        <td><strong>{t.name}</strong><div className="muted" style={{ fontSize: 11 }}>{t.deferred_reason || t.purpose}</div></td>
+                        <td className="muted">{t.category}</td>
+                        <td className="muted">{(t.agent_access || []).join(', ') || '—'}</td>
+                        <td className="muted">{t.license}<div style={{ fontSize: 11 }}>{t.hardware_req} · ~{t.ram_estimate_mb} MB</div></td>
+                        <td><span className={`badge ${t.runtime_health === 'operational' ? 'ok' : (t.runtime_health === 'failed_test' ? 'danger' : (t.runtime_health === 'deferred' ? '' : 'warn'))}`}>{t.runtime_health}</span></td>
+                        <td>
+                          {t.installed ? (
+                            <div className="row" style={{ gap: 4 }}>
+                              <button className="btn sm" onClick={async () => {
+                                setMsg(`Testing ${t.name}...`);
+                                const out = await api.testTool(t.tool_id);
+                                setMsg(out.ok ? `${t.name}: OPERATIONAL (${out.elapsed_ms} ms)` : `${t.name} FAILED: ${out.error}`);
+                                await load(false);
+                              }}>Test</button>
+                              <input type="checkbox" checked={Boolean(t.enabled)} onChange={async (e) => {
+                                await api.toggleTool(t.tool_id, e.target.checked);
+                                await load(false);
+                              }} />
+                            </div>
+                          ) : <span className="muted">—</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {section === 'compute' && (
+        <div>
+          {adaptive && (
+            <div className="card mb" style={{ borderColor: adaptive.paused_for_safety ? 'rgba(245,158,11,0.5)' : 'rgba(16,185,129,0.4)' }}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <h3 style={{ margin: 0 }}>Adaptive Compute Manager Decision</h3>
+                <div className="row">
+                  <span className="badge info">Demand: {adaptive.demand?.demand_class}</span>
+                  <span className={`badge ${adaptive.execution_mode === 'local_cpu' || adaptive.execution_mode === 'free_cloud_compute' ? 'ok' : 'warn'}`}>Mode: {adaptive.execution_mode}</span>
+                  <span className={`badge ${adaptive.cloud_auth_configured ? 'ok' : 'warn'}`}>{adaptive.cloud_auth_configured ? 'Cloud Auth Ready' : 'HF_TOKEN Missing'}</span>
+                </div>
+              </div>
+              <p className="mt" style={{ marginBottom: 4 }}>{adaptive.user_message}</p>
+              <div className="muted" style={{ fontSize: 11 }}>
+                Pause &lt; {adaptive.thresholds?.pause_ram_mb} MB · Resume &gt; {adaptive.thresholds?.resume_ram_mb} MB · Min disk {adaptive.thresholds?.min_free_disk_gb} GB · Paid: <strong>{adaptive.paid_service_activated ? 'YES' : 'NO (₹0)'}</strong>
+              </div>
+            </div>
+          )}
+
+          {computeMatrix && (
+            <div className="card mb">
+              <div className="row mb" style={{ justifyContent: 'space-between' }}>
+                <h3 style={{ margin: 0 }}>Hybrid Compute Matrix (₹{Number(computeMatrix.zero_budget_policy?.actual_cost_inr || 0).toFixed(2)} Spend)</h3>
+                <div className="row">
+                  <button className="btn sm" disabled={busy} onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const r = await api.resumeWaitingJobs();
+                      setMsg(`Resumed ${r.resumed_count} waiting job(s) (${r.still_waiting_count} still waiting).`);
+                      await load(true);
+                    } catch (e: any) { setMsg(e?.message || 'Resume failed.'); } finally { setBusy(false); }
+                  }}>Resume Waiting Jobs</button>
+                  <button className="btn sm" disabled={busy} onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const b = await api.benchmarkHindiVoices({ try_gemini: true });
+                      setMsg(`Hindi voice benchmark done — winner: ${b.winner_by_availability || 'none'} (${(b.results || []).length} tested).`);
+                    } catch (e: any) { setMsg(e?.message || 'Voice benchmark failed.'); } finally { setBusy(false); }
+                  }}>Benchmark Hindi Voices</button>
+                  {onNavigate && <button className="btn sm ghost" onClick={() => onNavigate('scheduler')}>Full Queue →</button>}
+                </div>
+              </div>
+              <div className="row mb">
+                {Object.entries(computeMatrix.job_queue_summary || {}).map(([lbl, cnt]: [string, any]) => (
+                  <span key={lbl} className={`badge ${lbl === 'COMPLETED' ? 'ok' : (lbl === 'FAILED' ? 'danger' : (lbl === 'RUNNING' ? 'info' : 'warn'))}`}>{lbl}: {cnt}</span>
                 ))}
               </div>
-            ) : <div className="muted">No blocked or waiting jobs right now.</div>}
-          </div>
-
-          <div className="card">
-            <h3>Free Cloud GPU &amp; API Quota Health</h3>
-            <div style={{ display: 'grid', gap: 6 }}>
-              {(res.cloud_gpu || []).map((c: any) => (
-                <div key={c.id} className="row" style={{ justifyContent: 'space-between', fontSize: 12.5 }}>
-                  <span>{c.name}</span>
-                  <span className={`badge ${c.status === 'available' ? 'ok' : (c.status === 'configured' ? 'info' : 'warn')}`}>{c.status}</span>
-                </div>
-              ))}
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>External Provider</th><th>GPU / Limits</th><th>Card?</th><th>Cost</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {(computeMatrix.external_compute_providers || []).map((p: any) => (
+                      <tr key={p.id}>
+                        <td><strong>{p.name}</strong><div className="muted" style={{ fontSize: 11 }}>{p.last_message || p.error || (p.configured ? 'Configured' : 'Not configured')}</div></td>
+                        <td className="muted">{p.gpu_type}<div style={{ fontSize: 10.5 }}>{p.limits}</div></td>
+                        <td>{p.card_required ? <span className="badge danger">Required</span> : <span className="badge ok">No</span>}</td>
+                        <td><strong>₹{Number(p.cost_inr || 0).toFixed(0)}</strong></td>
+                        <td><span className={`badge ${p.status === 'READY' ? 'ok' : (p.status === 'UNAVAILABLE' ? 'danger' : 'warn')}`}>{p.status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            {(res.quota_usage || []).length > 0 && (
-              <div className="muted mt" style={{ fontSize: 12 }}>
-                Tracked API quotas today: {res.quota_usage.slice(0, 4).map((q: any) => `${q.provider_id} (${q.request_count} req)`).join(' · ')}
+          )}
+
+          {hybridBench && (
+            <div className="card mb">
+              <div className="row mb" style={{ justifyContent: 'space-between' }}>
+                <h3 style={{ margin: 0 }}>Hybrid Animation Workloads &amp; Local Fit</h3>
+                <div className="row">
+                  <span className="badge ok">Cost: ₹{hybridBench.budget_policy?.actual_cost_inr ?? 0}</span>
+                  {hybridBench.ffmpeg_encode_fps_est && <span className="badge ok">FFmpeg H.264: ~{hybridBench.ffmpeg_encode_fps_est} fps</span>}
+                </div>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Workload</th><th>Local?</th><th>Quality Tier</th><th>Status</th><th>Notes</th></tr></thead>
+                  <tbody>
+                    {(hybridBench.workloads || []).map((w: any) => (
+                      <tr key={w.workload}>
+                        <td><strong>{w.label}</strong></td>
+                        <td>{w.runs_locally ? <span className="badge ok">Yes</span> : <span className="badge warn">Cloud</span>}</td>
+                        <td className="muted">{w.quality_tier}</td>
+                        <td><span className={`badge ${w.status === 'local_ready' ? 'ok' : (w.status === 'gpu_unavailable' ? 'danger' : 'warn')}`}>{w.status === 'local_ready' ? 'Ready' : (w.status === 'gpu_unavailable' ? 'GPU unavailable' : 'Auth required')}</span></td>
+                        <td className="muted">{w.notes}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {ownerCtrl && (
+            <div className="card">
+              <div className="row mb" style={{ justifyContent: 'space-between' }}>
+                <h3 style={{ margin: 0 }}>Owner Control &amp; Independent Review Agent</h3>
+                <div className="row">
+                  <span className={`badge ${ownerCtrl.workers?.local_worker_online ? 'ok' : 'warn'}`}>Local: {ownerCtrl.workers?.local_worker_online ? 'ONLINE' : 'OFFLINE'}</span>
+                  <span className={`badge ${ownerCtrl.workers?.cloud_or_external_online ? 'ok' : 'warn'}`}>Cloud: {ownerCtrl.workers?.cloud_or_external_online ? 'ONLINE' : 'STANDBY'}</span>
+                </div>
+              </div>
+              <div className="grid-4 mb">
+                <div className="kpi-card"><div className="kpi-lbl">Running Agents</div><div className="kpi-val">{ownerCtrl.counts?.running_autonomous_agents ?? 0}</div></div>
+                <div className="kpi-card"><div className="kpi-lbl">Passed</div><div className="kpi-val">{ownerCtrl.counts?.tasks_auto_approved_passed ?? 0}</div></div>
+                <div className="kpi-card"><div className="kpi-lbl">Rejected / Escalated</div><div className="kpi-val">{(ownerCtrl.counts?.tasks_rejected_by_review ?? 0) + (ownerCtrl.counts?.tasks_escalated_for_correction ?? 0)}</div></div>
+                <div className="kpi-card"><div className="kpi-lbl">Owner Approval</div><div className="kpi-val">{ownerCtrl.counts?.tasks_requiring_owner_approval ?? 0}</div></div>
+              </div>
+              {(ownerCtrl.workers?.cloud_hosting_matrix || []).length > 0 && (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Cloud Layer</th><th>Free Provider</th><th>Card?</th><th>Limits</th><th>Verdict</th></tr></thead>
+                    <tbody>
+                      {ownerCtrl.workers.cloud_hosting_matrix.map((h: any, idx: number) => (
+                        <tr key={idx}>
+                          <td className="muted">{h.layer}</td>
+                          <td><strong>{h.provider}</strong></td>
+                          <td>{h.card_required ? <span className="badge danger">Required</span> : <span className="badge ok">No</span>}</td>
+                          <td className="muted">{h.limits}</td>
+                          <td><span className={`badge ${h.card_required ? 'danger' : 'ok'}`}>{h.verdict}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {section === 'discovery' && (
+        <div>
+          <div className="card mb">
+            <div className="row mb" style={{ justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0 }}>External AI Discovery &amp; Reference Blueprint Studio</h3>
+              <button className="btn sm primary" disabled={busy} onClick={async () => {
+                setBusy(true);
+                try {
+                  const d = await api.discoverExternalResources();
+                  setExtDisc(d);
+                  setMsg(`Discovered ${d.total_discovered} live external resources across GitHub & HF Spaces (${d.inserted} new, ${d.updated} updated).`);
+                } catch (e: any) { setMsg(e?.message || 'Discovery failed.'); } finally { setBusy(false); }
+              }}>Discover External AI (GitHub + HF)</button>
+            </div>
+            {extDisc?.by_bucket && (
+              <div className="row mb">
+                {Object.entries(extDisc.by_bucket).map(([b, c]: [string, any]) => (
+                  <span key={b} className={`badge ${b === 'FREE_AND_USABLE_NOW' ? 'ok' : (b === 'REQUIRES_PAID_API' ? 'danger' : 'info')}`}>{b}: {c}</span>
+                ))}
+              </div>
+            )}
+            <div className="row">
+              <input className="input" style={{ flex: 1, minWidth: 240 }} placeholder="Paste YouTube / Reel URL or local MP4 path for Reference Blueprint..." value={refUrl} onChange={(e) => setRefUrl(e.target.value)} />
+              <select className="select" style={{ width: 'auto' }} value={refStyle} onChange={(e) => setRefStyle(e.target.value)}>
+                <option value="photorealistic">Photorealistic</option>
+                <option value="3d">3D Animation</option>
+                <option value="2d">2D / Anime</option>
+                <option value="claymation">Claymation</option>
+              </select>
+              <button className="btn sm" disabled={busy || !refUrl.trim()} onClick={async () => {
+                setBusy(true);
+                try {
+                  const q = refUrl.trim();
+                  const isUrl = q.startsWith('http://') || q.startsWith('https://');
+                  const out = isUrl
+                    ? await api.analyzeReferenceUrl({ url: q, reference_style: refStyle })
+                    : await api.analyzeReferenceUpload({ file_path: q, reference_style: refStyle });
+                  setRefResult(out);
+                  setMsg(out.ok ? 'Reference analyzed & 15-point original blueprint generated.' : (out.analysis?.error || 'Reference unavailable.'));
+                } catch (e: any) { setMsg(e?.message || 'Reference analysis failed.'); } finally { setBusy(false); }
+              }}>Analyze Reference</button>
+            </div>
+            {refResult?.blueprint?.engine_matching && (
+              <div className="mt" style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+                <div className="row">
+                  <span className="badge ok">Visual: {refResult.blueprint.engine_matching.selected_visual_engine?.name || 'Queued'}</span>
+                  <span className="badge info">Voice: {refResult.blueprint.engine_matching.selected_voice_engine?.name || 'Queued'}</span>
+                </div>
+                <div className="muted mt" style={{ fontSize: 11 }}>{refResult.blueprint.originality_policy}</div>
               </div>
             )}
           </div>
-        </div>
-      )}
-      {adaptive && (
-        <div className="card mt" style={{ borderColor: adaptive.paused_for_safety ? '#f59e0b' : '#22c55e' }}>
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <h3 style={{ margin: 0 }}>Adaptive Compute Manager Decision (Pre-Flight Protection)</h3>
-            <div className="row" style={{ gap: 6 }}>
-              <span className="badge info">Demand: {adaptive.demand?.demand_class}</span>
-              <span className={`badge ${adaptive.execution_mode === 'local_cpu' || adaptive.execution_mode === 'free_cloud_compute' ? 'ok' : 'warn'}`}>Mode: {adaptive.execution_mode}</span>
-              <span className={`badge ${adaptive.cloud_auth_configured ? 'ok' : 'warn'}`}>{adaptive.cloud_auth_configured ? 'Cloud Auth Ready' : 'HF_TOKEN Missing'}</span>
-            </div>
-          </div>
-          <p className="mt" style={{ marginBottom: 4, fontSize: 12.5 }}>{adaptive.user_message}</p>
-          <div className="muted" style={{ fontSize: 11.5 }}>
-            Hysteresis Thresholds: pause &lt; {adaptive.thresholds?.pause_ram_mb} MB · resume &gt; {adaptive.thresholds?.resume_ram_mb} MB · min disk {adaptive.thresholds?.min_free_disk_gb} GB ·
-            Switching Reason: <code>{adaptive.switch_reason}</code> · Paid Activated: <strong>{adaptive.paid_service_activated ? 'YES' : 'NO (₹0)'}</strong>
-          </div>
-        </div>
-      )}
-      {hybridBench && (
-        <div className="card mt">
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <h3>Autonomous Hybrid Animation Workloads &amp; ₹0 Budget</h3>
-            <div className="row" style={{ gap: 6 }}>
-              <span className="badge ok">Actual Cost: ₹{hybridBench.budget_policy?.actual_cost_inr ?? 0}</span>
-              <span className="badge info">Paid Blocked: {hybridBench.budget_policy?.blocked_provider_count ?? 0}</span>
-              {hybridBench.ffmpeg_encode_fps_est && <span className="badge ok">FFmpeg H.264: ~{hybridBench.ffmpeg_encode_fps_est} fps</span>}
-            </div>
-          </div>
-          <div className="table-wrap mt">
-            <table>
-              <thead><tr><th>Workload</th><th>Local?</th><th>Quality Tier</th><th>Status</th><th>Notes</th></tr></thead>
-              <tbody>
-                {(hybridBench.workloads || []).map((w: any) => (
-                  <tr key={w.workload}>
-                    <td><strong>{w.label}</strong></td>
-                    <td>{w.runs_locally ? <span className="badge ok">Yes</span> : <span className="badge warn">Cloud</span>}</td>
-                    <td className="muted" style={{ fontSize: 11.5 }}>{w.quality_tier}</td>
-                    <td>
-                      <span className={`badge ${w.status === 'local_ready' ? 'ok' : (w.status === 'gpu_unavailable' ? 'danger' : 'warn')}`}>
-                        {w.status === 'local_ready' ? 'Local resource ready' : (w.status === 'gpu_unavailable' ? 'GPU unavailable' : 'Authentication required')}
-                      </span>
-                    </td>
-                    <td className="muted" style={{ fontSize: 11.5 }}>{w.notes}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
 
-      {hybridStatus?.resources && (
-        <div className="card mt">
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <h3>Free Cloud GPU, Inference &amp; Human-Character Resources</h3>
-            <button className="btn sm" disabled={busy} onClick={() => load(true)}>Probe Live Cloud Status</button>
-          </div>
-          <div className="table-wrap mt">
-            <table>
-              <thead><tr><th>Resource</th><th>GPU / Limits</th><th>Auto?</th><th>License</th><th>Status</th></tr></thead>
-              <tbody>
-                {hybridStatus.resources.map((c: any) => (
-                  <tr key={c.id}>
-                    <td><strong>{c.name}</strong><div className="muted" style={{ fontSize: 11 }}>{c.notes}</div></td>
-                    <td className="muted" style={{ fontSize: 11.5 }}>{c.gpu}<div style={{ fontSize: 10.5 }}>{c.session_limits}</div></td>
-                    <td>{c.unattended_automation ? <span className="badge ok">Yes</span> : <span className="badge warn">Manual</span>}</td>
-                    <td className="muted" style={{ fontSize: 11 }}>{c.license}</td>
-                    <td>
-                      <span className={`badge ${c.status === 'free_cloud_available' ? 'ok' : (c.status === 'resource_temporarily_exhausted' ? 'danger' : 'warn')}`}>
-                        {c.status_label}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {ownerCtrl && (
-        <div className="card mt" style={{ border: '1px solid rgba(56,189,248,0.3)' }}>
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <h3>Owner Control Centre &amp; Independent Review Agent</h3>
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <span className={`badge ${ownerCtrl.workers?.local_worker_online ? 'ok' : 'warn'}`}>
-                Local Worker: {ownerCtrl.workers?.local_worker_online ? 'ONLINE' : 'OFFLINE'}
-              </span>
-              <span className={`badge ${ownerCtrl.workers?.cloud_or_external_online ? 'ok' : 'warn'}`}>
-                Cloud/External: {ownerCtrl.workers?.cloud_or_external_online ? 'ONLINE' : 'STANDBY'}
-              </span>
-            </div>
-          </div>
-          <div className="grid-4 mt">
-            <div className="card" style={{ background: 'var(--surface-2)' }}><div className="kpi-lbl">Running Agents</div><div className="kpi-val">{ownerCtrl.counts?.running_autonomous_agents ?? 0}</div></div>
-            <div className="card" style={{ background: 'var(--surface-2)' }}><div className="kpi-lbl">Auto-Approved / Passed</div><div className="kpi-val">{ownerCtrl.counts?.tasks_auto_approved_passed ?? 0}</div></div>
-            <div className="card" style={{ background: 'var(--surface-2)' }}><div className="kpi-lbl">Rejected / Escalated</div><div className="kpi-val">{(ownerCtrl.counts?.tasks_rejected_by_review ?? 0) + (ownerCtrl.counts?.tasks_escalated_for_correction ?? 0)}</div></div>
-            <div className="card" style={{ background: 'var(--surface-2)' }}><div className="kpi-lbl">Needs Owner Approval</div><div className="kpi-val">{ownerCtrl.counts?.tasks_requiring_owner_approval ?? 0}</div></div>
-          </div>
-          {(ownerCtrl.workers?.cloud_hosting_matrix || []).length > 0 && (
-            <div className="table-wrap mt">
-              <table>
-                <thead><tr><th>Cloud Layer</th><th>Free Provider</th><th>Card?</th><th>Limits / Sleep</th><th>Verdict</th></tr></thead>
-                <tbody>
-                  {ownerCtrl.workers.cloud_hosting_matrix.map((h: any, idx: number) => (
-                    <tr key={idx}>
-                      <td className="muted" style={{ fontSize: 11 }}>{h.layer}</td>
-                      <td><strong>{h.provider}</strong></td>
-                      <td>{h.card_required ? <span className="badge danger">Required</span> : <span className="badge ok">No</span>}</td>
-                      <td className="muted" style={{ fontSize: 11 }}>{h.limits}</td>
-                      <td><span className={`badge ${h.card_required ? 'danger' : 'ok'}`}>{h.verdict}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {(ownerCtrl.recent_reviews || []).length > 0 && (
-            <div className="mt" style={{ fontSize: 12 }}>
-              <strong>Recent Independent Reviews:</strong>{' '}
-              {ownerCtrl.recent_reviews.slice(0, 5).map((r: any) => (
-                <span key={r.id} className={`badge ${r.verdict === 'PASS' ? 'ok' : 'danger'}`} style={{ marginLeft: 6 }}>
-                  {r.task_kind}:{r.verdict}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {computeMatrix && (
-        <div className="card mt">
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <h3>Hybrid Compute Matrix &amp; Job Queue (₹{Number(computeMatrix.zero_budget_policy?.actual_cost_inr || 0).toFixed(2)} Actual Spend)</h3>
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <button className="btn sm" disabled={busy} onClick={async () => {
-                setBusy(true);
-                try {
-                  const r = await api.resumeWaitingJobs();
-                  setMsg(`Resumed ${r.resumed_count} waiting job(s) (${r.still_waiting_count} still waiting for free GPU).`);
-                  await load(true);
-                } catch (e: any) { setMsg(e?.message || 'Resume failed.'); } finally { setBusy(false); }
-              }}>Resume Eligible Jobs</button>
-              <button className="btn sm" disabled={busy} onClick={async () => {
-                setBusy(true);
-                try {
-                  const b = await api.benchmarkHindiVoices({ try_gemini: true });
-                  setMsg(`Hindi voice benchmark done — winner: ${b.winner_by_availability || 'none'} (${(b.results || []).length} tested).`);
-                } catch (e: any) { setMsg(e?.message || 'Voice benchmark failed.'); } finally { setBusy(false); }
-              }}>Benchmark Hindi Voices</button>
-            </div>
-          </div>
-          <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
-            {Object.entries(computeMatrix.job_queue_summary || {}).map(([lbl, cnt]: [string, any]) => (
-              <span key={lbl} className={`badge ${lbl === 'COMPLETED' ? 'ok' : (lbl === 'FAILED' ? 'danger' : (lbl === 'RUNNING' ? 'info' : 'warn'))}`}>
-                {lbl}: {cnt}
-              </span>
-            ))}
-          </div>
-          <div className="table-wrap mt">
-            <table>
-              <thead><tr><th>External Provider</th><th>GPU / Limits</th><th>Card?</th><th>Cost</th><th>Status</th></tr></thead>
-              <tbody>
-                {(computeMatrix.external_compute_providers || []).map((p: any) => (
-                  <tr key={p.id}>
-                    <td><strong>{p.name}</strong><div className="muted" style={{ fontSize: 11 }}>{p.last_message || p.error || (p.configured ? 'Configured' : 'Not configured')}</div></td>
-                    <td className="muted" style={{ fontSize: 11.5 }}>{p.gpu_type}<div style={{ fontSize: 10.5 }}>{p.limits}</div></td>
-                    <td>{p.card_required ? <span className="badge danger">Required</span> : <span className="badge ok">No</span>}</td>
-                    <td><strong>₹{Number(p.cost_inr || 0).toFixed(0)}</strong></td>
-                    <td><span className={`badge ${p.status === 'READY' ? 'ok' : (p.status === 'UNAVAILABLE' ? 'danger' : 'warn')}`}>{p.status}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {filmModels?.models && (
-        <div className="card mt" style={{ border: '1px solid rgba(52,211,153,0.3)' }}>
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <h3>AI Resource Center &amp; Reference Studio (Internet-Connected, ₹0)</h3>
-            <button className="btn sm primary" disabled={busy} onClick={async () => {
-              setBusy(true);
-              try {
-                const d = await api.discoverExternalResources();
-                setExtDisc(d);
-                setMsg(`Discovered ${d.total_discovered} live external resources across GitHub & HF Spaces (${d.inserted} new, ${d.updated} updated).`);
-              } catch (e: any) { setMsg(e?.message || 'Discovery failed.'); } finally { setBusy(false); }
-            }}>Discover External AI (GitHub + HF)</button>
-          </div>
-          {extDisc?.by_bucket && (
-            <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
-              {Object.entries(extDisc.by_bucket).map(([b, c]: [string, any]) => (
-                <span key={b} className={`badge ${b === 'FREE_AND_USABLE_NOW' ? 'ok' : (b === 'REQUIRES_PAID_API' ? 'danger' : 'info')}`}>
-                  {b}: {c}
-                </span>
-              ))}
-            </div>
-          )}
-          <div className="row mt" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <input
-              className="input"
-              style={{ flex: 1, minWidth: 240 }}
-              placeholder="Paste YouTube / Instagram Reel URL or local MP4 path for Reference Blueprint..."
-              value={refUrl}
-              onChange={(e) => setRefUrl(e.target.value)}
-            />
-            <select className="select" value={refStyle} onChange={(e) => setRefStyle(e.target.value)}>
-              <option value="photorealistic">Photorealistic</option>
-              <option value="3d">3D Animation</option>
-              <option value="2d">2D / Anime</option>
-              <option value="claymation">Claymation</option>
-            </select>
-            <button className="btn sm" disabled={busy || !refUrl.trim()} onClick={async () => {
-              setBusy(true);
-              try {
-                const q = refUrl.trim();
-                const isUrl = q.startsWith('http://') || q.startsWith('https://');
-                const out = isUrl
-                  ? await api.analyzeReferenceUrl({ url: q, reference_style: refStyle })
-                  : await api.analyzeReferenceUpload({ file_path: q, reference_style: refStyle });
-                setRefResult(out);
-                setMsg(out.ok ? 'Reference analyzed & 15-point original blueprint generated.' : (out.analysis?.error || 'Reference unavailable.'));
-              } catch (e: any) { setMsg(e?.message || 'Reference analysis failed.'); } finally { setBusy(false); }
-            }}>Analyze Reference</button>
-          </div>
-          {refResult?.blueprint?.engine_matching && (
-            <div className="mt" style={{ fontSize: 12, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                <span className="badge ok">Visual Engine: {refResult.blueprint.engine_matching.selected_visual_engine?.name || 'Queued'}</span>
-                <span className="badge info">Voice Engine: {refResult.blueprint.engine_matching.selected_voice_engine?.name || 'Queued'}</span>
+          {hybridStatus?.resources && (
+            <div className="card mb">
+              <div className="row mb" style={{ justifyContent: 'space-between' }}>
+                <h3 style={{ margin: 0 }}>Free Cloud GPU &amp; Character Resources</h3>
+                <button className="btn sm" disabled={busy} onClick={() => load(true)}>Probe Live Cloud Status</button>
               </div>
-              <div className="muted mt" style={{ fontSize: 11 }}>{refResult.blueprint.originality_policy}</div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Resource</th><th>GPU / Limits</th><th>Auto?</th><th>License</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {hybridStatus.resources.map((c: any) => (
+                      <tr key={c.id}>
+                        <td><strong>{c.name}</strong><div className="muted" style={{ fontSize: 11 }}>{c.notes}</div></td>
+                        <td className="muted">{c.gpu}<div style={{ fontSize: 10.5 }}>{c.session_limits}</div></td>
+                        <td>{c.unattended_automation ? <span className="badge ok">Yes</span> : <span className="badge warn">Manual</span>}</td>
+                        <td className="muted">{c.license}</td>
+                        <td><span className={`badge ${c.status === 'free_cloud_available' ? 'ok' : (c.status === 'resource_temporarily_exhausted' ? 'danger' : 'warn')}`}>{c.status_label}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
-        </div>
-      )}
 
-      {filmModels?.models && (
-        <div className="card mt">
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <h3>2026 Filmmaking Model Registry ({filmModels.models.length} Evaluated · i5-8350U / 16GB / UHD 620)</h3>
-            <span className="badge ok">Researched: {filmModels.research_date}</span>
-          </div>
-          <div className="table-wrap mt">
-            <table>
-              <thead><tr><th>Model</th><th>Domain</th><th>Size / VRAM</th><th>License</th><th>Laptop Fit</th><th>Status</th></tr></thead>
-              <tbody>
-                {filmModels.models.map((m: any) => (
-                  <tr key={m.key}>
-                    <td><strong>{m.name}</strong><div className="muted" style={{ fontSize: 11 }}>{m.notes}</div></td>
-                    <td className="muted" style={{ fontSize: 11 }}>{m.domain}</td>
-                    <td className="muted" style={{ fontSize: 11.5 }}>{m.model_size_gb} GB / {m.vram_required_gb} GB VRAM</td>
-                    <td className="muted" style={{ fontSize: 11 }}>{m.license}</td>
-                    <td><span className={`badge ${m.laptop_fit === 'LOCAL_CPU_OK' ? 'ok' : (m.laptop_fit === 'HIGH_VRAM_ENTERPRISE_ONLY' ? 'danger' : 'warn')}`}>{m.laptop_fit}</span></td>
-                    <td className="muted" style={{ fontSize: 11 }}>{m.readiness}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {toolReg?.tools && (
-        <div className="card mt">
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h3>Open-Source Tool Registry (CPU-First, ₹0)</h3>
-            <div className="row" style={{ gap: 6 }}>
-              <span className="badge ok">Operational: {toolReg.operational_count}</span>
-              <span className="badge info">Installed: {toolReg.installed_count}</span>
-              <span className="badge warn">Deferred: {toolReg.deferred_count}</span>
+          {filmModels?.models && (
+            <div className="card">
+              <div className="row mb" style={{ justifyContent: 'space-between' }}>
+                <h3 style={{ margin: 0 }}>2026 Filmmaking Model Registry ({filmModels.models.length} Evaluated)</h3>
+                <span className="badge ok">Researched: {filmModels.research_date}</span>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Model</th><th>Domain</th><th>Size / VRAM</th><th>License</th><th>Laptop Fit</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {filmModels.models.map((m: any) => (
+                      <tr key={m.key}>
+                        <td><strong>{m.name}</strong><div className="muted" style={{ fontSize: 11 }}>{m.notes}</div></td>
+                        <td className="muted">{m.domain}</td>
+                        <td className="muted">{m.model_size_gb} GB / {m.vram_required_gb} GB</td>
+                        <td className="muted">{m.license}</td>
+                        <td><span className={`badge ${m.laptop_fit === 'LOCAL_CPU_OK' ? 'ok' : (m.laptop_fit === 'HIGH_VRAM_ENTERPRISE_ONLY' ? 'danger' : 'warn')}`}>{m.laptop_fit}</span></td>
+                        <td className="muted">{m.readiness}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-          <div className="table-wrap mt">
-            <table>
-              <thead><tr><th>Tool</th><th>Category</th><th>Agents</th><th>License / Hardware</th><th>Health</th><th>Actions</th></tr></thead>
-              <tbody>
-                {toolReg.tools.map((t: any) => (
-                  <tr key={t.tool_id}>
-                    <td><strong>{t.name}</strong><div className="muted">{t.deferred_reason || t.purpose}</div></td>
-                    <td className="muted">{t.category}</td>
-                    <td className="muted">{(t.agent_access || []).join(', ') || '—'}</td>
-                    <td className="muted">{t.license}<div style={{ fontSize: 11 }}>{t.hardware_req} · ~{t.ram_estimate_mb} MB RAM</div></td>
-                    <td><span className={`badge ${t.runtime_health === 'operational' ? 'ok' : (t.runtime_health === 'failed_test' ? 'danger' : (t.runtime_health === 'deferred' ? '' : 'warn'))}`}>{t.runtime_health}</span></td>
-                    <td>
-                      {t.installed ? (
-                        <div className="row" style={{ gap: 4 }}>
-                          <button className="btn sm" onClick={async () => {
-                            setMsg(`Testing ${t.name}...`);
-                            const out = await api.testTool(t.tool_id);
-                            setMsg(out.ok ? `${t.name}: OPERATIONAL (${out.elapsed_ms} ms)` : `${t.name} FAILED: ${out.error}`);
-                            await load(false);
-                          }}>Test</button>
-                          <input type="checkbox" checked={Boolean(t.enabled)} onChange={async (e) => {
-                            await api.toggleTool(t.tool_id, e.target.checked);
-                            await load(false);
-                          }} />
-                        </div>
-                      ) : <span className="muted">—</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          )}
         </div>
       )}
     </div>
@@ -503,6 +454,7 @@ export function SettingsView({ overview, onRefresh }: { overview: OverviewData |
   const [dailyLimit, setDailyLimit] = useState<number>(ws?.daily_publish_limit || 2);
   const [autoProd, setAutoProd] = useState<boolean>(ws?.autonomous_production_enabled ?? true);
   const [autoPub, setAutoPub] = useState<boolean>(ws?.auto_publish_enabled ?? false);
+  const [allowPublicAuto, setAllowPublicAuto] = useState<boolean>(ws?.autonomous_public_publish_authorized ?? false);
   const [privacy, setPrivacy] = useState<string>(ws?.default_publish_privacy || 'private');
   const [msg, setMsg] = useState('');
 
@@ -513,6 +465,7 @@ export function SettingsView({ overview, onRefresh }: { overview: OverviewData |
     setDailyLimit(ws.daily_publish_limit || 2);
     setAutoProd(ws.autonomous_production_enabled ?? true);
     setAutoPub(ws.auto_publish_enabled ?? false);
+    setAllowPublicAuto(ws.autonomous_public_publish_authorized ?? false);
     setPrivacy(ws.default_publish_privacy || 'private');
   }, [ws?.id]);
 
@@ -525,6 +478,7 @@ export function SettingsView({ overview, onRefresh }: { overview: OverviewData |
         daily_publish_limit: dailyLimit,
         autonomous_production_enabled: autoProd,
         auto_publish_enabled: autoPub,
+        autonomous_public_publish_authorized: autoPub ? allowPublicAuto : false,
         default_publish_privacy: privacy,
       });
       setMsg('Workspace settings saved.');
@@ -560,12 +514,15 @@ export function SettingsView({ overview, onRefresh }: { overview: OverviewData |
             <input className="input" type="number" min={1} max={10} value={dailyLimit} onChange={(e) => setDailyLimit(Number(e.target.value))} />
           </label>
         </div>
-        <div className="row mt" style={{ gap: 16 }}>
-          <label className="row" style={{ cursor: 'pointer', fontSize: 13 }}>
+        <div className="row mt" style={{ gap: 14 }}>
+          <label className="row" style={{ cursor: 'pointer', fontSize: 12.5 }}>
             <input type="checkbox" checked={autoProd} onChange={(e) => setAutoProd(e.target.checked)} /> Autonomous Production
           </label>
-          <label className="row" style={{ cursor: 'pointer', fontSize: 13 }}>
-            <input type="checkbox" checked={autoPub} onChange={(e) => setAutoPub(e.target.checked)} /> Auto-Publish Approved Videos
+          <label className="row" style={{ cursor: 'pointer', fontSize: 12.5 }}>
+            <input type="checkbox" checked={autoPub} onChange={(e) => { setAutoPub(e.target.checked); if (!e.target.checked) setAllowPublicAuto(false); }} /> Auto-Publish (Private-First)
+          </label>
+          <label className="row" style={{ cursor: autoPub ? 'pointer' : 'not-allowed', fontSize: 12.5, opacity: autoPub ? 1 : 0.55 }}>
+            <input type="checkbox" checked={allowPublicAuto} disabled={!autoPub} onChange={(e) => setAllowPublicAuto(e.target.checked)} /> Authorize Autonomous PUBLIC Publish
           </label>
         </div>
         <button className="btn primary mt" onClick={save}>Save Settings</button>
@@ -577,12 +534,16 @@ export function SettingsView({ overview, onRefresh }: { overview: OverviewData |
         <div className="alert ok mt">
           <strong>Zero-Budget Mode:</strong> {overview?.zero_budget_mode ? 'ENFORCED (₹0)' : 'Check .env'}
         </div>
-        <ul className="muted" style={{ lineHeight: 1.8, paddingLeft: 18 }}>
+        <ul className="muted" style={{ lineHeight: 1.75, paddingLeft: 18, margin: '8px 0 0' }}>
           <li>Paid APIs, billing activation, and paid fallbacks are hard-disabled at runtime.</li>
           <li>Genuine singing is required for Kids Songs &amp; Music videos (spoken TTS is blocked).</li>
           <li>Primary YouTube channel mode keeps one connected channel organized into 3 playlist sections.</li>
-          <li>Secrets remain strictly inside backend <code>.env</code> and are never sent to the browser.</li>
+          <li>Secrets remain strictly inside backend <code>.env</code> / Fernet store and are never sent to the browser.</li>
         </ul>
+        <div className="row mt" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+          <span className="badge info">Python 3.12 · FastAPI · LangGraph</span>
+          <span className="badge ok">SQLite WAL · D:\ Only</span>
+        </div>
       </div>
     </div>
   );
