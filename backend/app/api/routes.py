@@ -78,10 +78,94 @@ def _media_url(file_path: str) -> str:
         return ""
 
 
-def _serialize_project(p: ContentProject, db: Session) -> dict[str, Any]:
+def _compute_project_readiness(p: ContentProject, db: Session) -> dict[str, Any]:
+    """Derive HONEST standardized production status from actual disk MP4, jobs, QA & publish records.
+
+    Guarantees a project is NEVER labeled 'ready_to_publish' unless its final MP4 exists on disk
+    with non-zero size AND latest QA passed (including copyright & safety).
+    """
+    from pathlib import Path
     v_asset = db.query(MediaAsset).filter(MediaAsset.id == p.final_video_asset_id).first() if p.final_video_asset_id else None
     t_asset = db.query(MediaAsset).filter(MediaAsset.id == p.thumbnail_asset_id).first() if p.thumbnail_asset_id else None
+    final_mp4_exists = bool(
+        v_asset and v_asset.file_path and Path(v_asset.file_path).is_file() and int(v_asset.size_bytes or 0) > 0
+    )
+    valid_meta = bool(final_mp4_exists and float(v_asset.duration_sec or 0.0) > 0.0)
     latest_qa = db.query(QualityReport).filter(QualityReport.project_id == p.id).order_by(QualityReport.created_at.desc()).first()
+    latest_pub = db.query(PublishingRecord).filter(PublishingRecord.project_id == p.id).order_by(PublishingRecord.created_at.desc()).first()
+    jobs = db.query(ProductionJob).filter(ProductionJob.project_id == p.id).order_by(ProductionJob.created_at.desc()).all()
+    latest_job = jobs[0] if jobs else None
+    active_running = any(j.status == "running" for j in jobs)
+    active_queued = any(j.status in ("pending", "waiting_for_provider", "waiting_for_quota") for j in jobs)
+
+    qa_passed = bool(latest_qa and latest_qa.passed)
+    copy_ok = bool(latest_qa and latest_qa.copyright_passed)
+    safe_ok = bool(latest_qa and latest_qa.safety_passed)
+    pub_verified = bool(latest_pub and latest_pub.publish_status == "published" and (latest_pub.external_url or latest_pub.external_id))
+
+    raw_st = (p.status or "draft").lower()
+    reason = ""
+    if raw_st in ("archived", "rejected_cleaned_up"):
+        std = "archived"
+    elif pub_verified:
+        std = "published"
+    elif final_mp4_exists and valid_meta and qa_passed and copy_ok and safe_ok:
+        std = "ready_to_publish"
+    elif active_running or raw_st == "running":
+        std = "generating"
+    elif active_queued or raw_st in ("queued", "waiting_for_provider", "waiting_for_quota"):
+        std = "queued"
+        if latest_job and latest_job.waiting_reason:
+            reason = latest_job.waiting_reason[:220]
+    elif raw_st == "failed" or (latest_job and latest_job.status == "failed" and not final_mp4_exists):
+        std = "failed"
+        if latest_job and latest_job.error_message:
+            reason = latest_job.error_message[:220]
+    elif raw_st == "blocked":
+        std = "blocked"
+        if latest_qa and not latest_qa.passed and latest_qa.defects:
+            reason = str(latest_qa.defects[0])[:220]
+    elif raw_st == "ready_to_publish" and not final_mp4_exists:
+        std = "needs_review"
+        reason = "Marked ready previously, but no final MP4 file exists on disk."
+    elif raw_st in ("preview_ready", "needs_revision", "needs_review", "completed", "qa_passed"):
+        std = "needs_review"
+        if not final_mp4_exists:
+            reason = "No final MP4 output attached or file is missing on disk."
+        elif not qa_passed:
+            reason = "Final QA validation has not passed yet."
+    else:
+        std = "draft"
+
+    title_l = (p.title or "").lower()
+    is_test_run = any(tok in title_l for tok in (
+        "route test", "explicit 2d check", "load test", "verification",
+        "screenplay test", "mascot demo", "voice acceptance", "scd2 tutorial",
+    ))
+    return {
+        "v_asset": v_asset,
+        "t_asset": t_asset,
+        "latest_qa": latest_qa,
+        "latest_pub": latest_pub,
+        "jobs_count": len(jobs),
+        "final_mp4_exists": final_mp4_exists,
+        "valid_output_metadata": valid_meta,
+        "qa_passed_strict": qa_passed,
+        "copyright_ok": copy_ok,
+        "safety_ok": safe_ok,
+        "published_verified": pub_verified,
+        "display_status": std,
+        "status_reason": reason,
+        "is_test_run": is_test_run,
+    }
+
+
+def _serialize_project(p: ContentProject, db: Session) -> dict[str, Any]:
+    r = _compute_project_readiness(p, db)
+    v_asset = r["v_asset"]
+    t_asset = r["t_asset"]
+    latest_qa = r["latest_qa"]
+    latest_pub = r["latest_pub"]
     return {
         "id": p.id,
         "title": p.title,
@@ -96,11 +180,20 @@ def _serialize_project(p: ContentProject, db: Session) -> dict[str, Any]:
         "duration_target_sec": p.duration_target_sec,
         "animation_mode": p.animation_mode,
         "visual_style": p.visual_style,
-        "status": p.status,
+        "status": r["display_status"],
+        "raw_db_status": p.status,
+        "status_reason": r["status_reason"],
+        "is_test_run": r["is_test_run"],
+        "jobs_count": r["jobs_count"],
+        "final_mp4_exists": r["final_mp4_exists"],
+        "valid_output_metadata": r["valid_output_metadata"],
+        "final_video_duration_sec": float(v_asset.duration_sec or 0.0) if (v_asset and r["final_mp4_exists"]) else 0.0,
+        "final_video_size_bytes": int(v_asset.size_bytes or 0) if (v_asset and r["final_mp4_exists"]) else 0,
+        "publish_status": latest_pub.publish_status if latest_pub else "",
         "approval_required": p.approval_required,
         "owner_approved_publish": p.owner_approved_publish,
         "seo_metadata": p.seo_metadata,
-        "final_video_url": _media_url(v_asset.file_path) if v_asset else "",
+        "final_video_url": _media_url(v_asset.file_path) if (v_asset and r["final_mp4_exists"]) else "",
         "thumbnail_url": _media_url(t_asset.file_path) if t_asset else "",
         "qa_score": latest_qa.overall_score if latest_qa else None,
         "qa_passed": latest_qa.passed if latest_qa else None,
@@ -1059,10 +1152,42 @@ def promote_idea(idea_id: str, db: Session = Depends(get_db)):
 # ==============================================================================
 
 @router.get("/projects")
-def list_projects(db: Session = Depends(get_db)):
+def list_projects(include_archived: bool = False, db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
-    rows = db.query(ContentProject).filter(ContentProject.workspace_id == ws.id, ContentProject.status != "archived").order_by(ContentProject.created_at.desc()).all()
-    return {"projects": [_serialize_project(p, db) for p in rows]}
+    all_rows = db.query(ContentProject).filter(ContentProject.workspace_id == ws.id).order_by(ContentProject.updated_at.desc()).all()
+    serialized = [_serialize_project(p, db) for p in all_rows]
+    # Flag duplicates & mark verified final MP4 version as primary
+    by_title: dict[str, list[dict[str, Any]]] = {}
+    for item in serialized:
+        by_title.setdefault((item["title"] or "").strip().lower(), []).append(item)
+    for group in by_title.values():
+        if len(group) > 1:
+            primary = next((g for g in group if g["final_mp4_exists"] and g["status"] == "ready_to_publish"), None)
+            if primary is None:
+                primary = next((g for g in group if g["status"] != "archived"), group[0])
+            for g in group:
+                g["is_duplicate"] = g["id"] != primary["id"]
+                g["is_primary_version"] = g["id"] == primary["id"]
+        else:
+            group[0]["is_duplicate"] = False
+            group[0]["is_primary_version"] = True
+
+    active = [s for s in serialized if s["status"] != "archived"]
+    archived = [s for s in serialized if s["status"] == "archived"]
+    counts = {
+        "all_active": len(active),
+        "in_progress": sum(1 for s in active if s["status"] in ("queued", "generating")),
+        "needs_attention": sum(1 for s in active if s["status"] in ("needs_review", "blocked", "failed")),
+        "ready_to_publish": sum(1 for s in active if s["status"] == "ready_to_publish"),
+        "published": sum(1 for s in active if s["status"] == "published"),
+        "drafts": sum(1 for s in active if s["status"] == "draft"),
+        "archived": len(archived),
+        "total_all": len(serialized),
+    }
+    return {
+        "projects": serialized if include_archived else active,
+        "counts": counts,
+    }
 
 
 @router.post("/projects")
@@ -1241,18 +1366,90 @@ def archive_project(project_id: str, db: Session = Depends(get_db)):
     return {"ok": True, "id": p.id, "status": "archived"}
 
 
+@router.post("/projects/{project_id}/restore")
+def restore_project(project_id: str, db: Session = Depends(get_db)):
+    """Recover an archived project back into active workspace without deleting history."""
+    p = db.query(ContentProject).filter(ContentProject.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="Project not found")
+    p.status = "draft"
+    p.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True, "project": _serialize_project(p, db)}
+
+
 @router.get("/projects/{project_id}")
 def get_project_detail(project_id: str, db: Session = Depends(get_db)):
     p = db.query(ContentProject).filter(ContentProject.id == project_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Project not found")
+    proj_data = _serialize_project(p, db)
     scripts = db.query(Script).filter(Script.project_id == p.id).order_by(Script.created_at.desc()).all()
     storyboards = db.query(Storyboard).filter(Storyboard.project_id == p.id).order_by(Storyboard.created_at.desc()).all()
     research = db.query(ResearchRecord).filter(ResearchRecord.project_id == p.id).order_by(ResearchRecord.created_at.desc()).all()
     assets = db.query(MediaAsset).filter(MediaAsset.project_id == p.id).order_by(MediaAsset.created_at.desc()).all()
     qa = db.query(QualityReport).filter(QualityReport.project_id == p.id).order_by(QualityReport.created_at.desc()).all()
+    jobs = db.query(ProductionJob).filter(ProductionJob.project_id == p.id).order_by(ProductionJob.created_at.desc()).all()
+    execs = db.query(AgentExecution).filter(AgentExecution.project_id == p.id).order_by(AgentExecution.started_at.desc()).all()
+
+    exec_by_agent: dict[str, AgentExecution] = {}
+    for ex in execs:
+        exec_by_agent.setdefault(ex.agent_key, ex)
+
+    def _stage_state(agent_keys: tuple[str, ...], has_artifact: bool) -> str:
+        for k in agent_keys:
+            ex = exec_by_agent.get(k)
+            if ex:
+                if ex.status == "failed":
+                    return "failed"
+                if ex.status == "running":
+                    return "running"
+                if ex.status == "completed":
+                    return "completed"
+        return "completed" if has_artifact else "not_started"
+
+    audio_assets = [a for a in assets if a.asset_type in ("audio", "music", "sfx")]
+    video_assets = [a for a in assets if a.asset_type == "video"]
+    pipeline_stages = [
+        {"stage": "Research", "status": _stage_state(("research", "fact_check"), len(research) > 0), "detail": f"{len(research)} record(s)"},
+        {"stage": "Script", "status": _stage_state(("scriptwriter_lyrics",), len(scripts) > 0), "detail": f"{len(scripts)} script(s)"},
+        {"stage": "Characters", "status": _stage_state(("character_design",), False), "detail": "Character continuity check"},
+        {"stage": "Scene Planning", "status": _stage_state(("storyboard", "duration_planning"), len(storyboards) > 0), "detail": f"{len(storyboards)} storyboard(s)"},
+        {"stage": "Media Generation", "status": _stage_state(("ai_video_gen", "animation_3d", "animation_2d", "animation_auto"), len(video_assets) > 0), "detail": f"{len(video_assets)} video asset(s)"},
+        {"stage": "Audio", "status": _stage_state(("voice_tts", "music", "sound_design"), len(audio_assets) > 0), "detail": f"{len(audio_assets)} audio asset(s)"},
+        {"stage": "Editing", "status": _stage_state(("video_director_editor",), proj_data["final_mp4_exists"]), "detail": "FFmpeg assembly & sync"},
+        {"stage": "Quality Validation", "status": ("completed" if (qa and qa[0].passed) else ("failed" if qa else "not_started")), "detail": (f"Score {qa[0].overall_score}" if qa else "Not run")},
+        {"stage": "Final Rendering", "status": ("completed" if proj_data["final_mp4_exists"] else "not_started"), "detail": (f"{proj_data['final_video_duration_sec']:.1f}s MP4 verified" if proj_data["final_mp4_exists"] else "No final MP4 on disk")},
+    ]
+
+    job_history = []
+    for j in jobs:
+        j_execs = [e for e in execs if e.job_id == j.id]
+        providers = sorted({e.provider_used for e in j_execs if e.provider_used})
+        job_history.append({
+            "id": j.id,
+            "job_type": j.job_type,
+            "status": j.status,
+            "current_stage": j.current_stage,
+            "attempts": j.attempts,
+            "max_attempts": j.max_attempts,
+            "providers_used": providers[:4],
+            "error_message": j.error_message[:260] if j.error_message else "",
+            "created_at": j.created_at.isoformat() if j.created_at else "",
+            "completed_at": j.completed_at.isoformat() if j.completed_at else "",
+        })
+
     return {
-        "project": _serialize_project(p, db),
+        "project": proj_data,
+        "readiness_checks": {
+            "final_mp4_exists": proj_data["final_mp4_exists"],
+            "valid_output_metadata": proj_data["valid_output_metadata"],
+            "qa_passed": bool(qa and qa[0].passed),
+            "copyright_passed": bool(qa and qa[0].copyright_passed),
+            "safety_passed": bool(qa and qa[0].safety_passed),
+        },
+        "jobs": job_history,
+        "pipeline_stages": pipeline_stages,
         "scripts": [{"id": s.id, "hook": s.hook, "body_text": s.body_text, "cta": s.cta, "segments": s.segments, "script_type": s.script_type} for s in scripts],
         "storyboards": [{"id": sb.id, "total_duration_sec": sb.total_duration_sec, "scenes": sb.scenes} for sb in storyboards],
         "research": [{"id": r.id, "summary": r.summary, "claims": r.claims, "sources": r.sources, "fact_check_status": r.fact_check_status, "notes": r.fact_check_notes} for r in research],
