@@ -1509,6 +1509,10 @@ export function PublishingView() {
         rejection_reason: recordsWithVideo[0].rejection_reason || '',
       } : null));
 
+  const activeRecord = activePreview?.staged_record_id
+    ? (data.records || []).find((r: any) => r.id === activePreview.staged_record_id) || null
+    : null;
+
   const stageYT = async (projectId: string) => {
     setErrMsg(''); setMsg('');
     try {
@@ -1535,14 +1539,20 @@ export function PublishingView() {
   const rejectRecord = async (recordId: string, title: string) => {
     setErrMsg(''); setMsg('');
     const confirmed = window.confirm(
-      `Reject "${title}" from publishing?\n\nThe generated video file will be preserved on disk for review, and it will be blocked from uploading.`
+      `REJECT VIDEO: "${title}"?\n\nThis will:\n• Block publishing\n• Preserve the original video and all assets\n• Analyse your feedback across 10 quality dimensions\n• Queue a revision job to regenerate/edit & return for your approval`
     );
     if (!confirmed) return;
-    const rawReason = window.prompt('Optional rejection reason (leave blank to skip, Cancel to abort):', '');
+    const rawReason = window.prompt(
+      'Optional rejection reason (mention animation, character, story, camera, lighting, voice, pronunciation, music, or editing — leave blank to skip, Cancel to abort):',
+      ''
+    );
     if (rawReason === null) return;
     try {
-      const res = await api.rejectPublish(recordId, rawReason.trim());
-      setMsg(`Rejected "${title}"${res.rejection_reason ? ` — Reason: ${res.rejection_reason}` : ''}. Video file preserved.`);
+      const res = await api.rejectPublish(recordId, rawReason.trim(), true);
+      const issues = (res.analysis?.detected_issues || []).join(', ');
+      setMsg(
+        `Rejected "${title}" — original video preserved.${issues ? ` Detected issues: ${issues}.` : ''}${res.revision_job_id ? ` Revision job queued (${String(res.revision_job_id).slice(0, 8)}).` : ''}`
+      );
       await load();
     } catch (e: any) {
       setErrMsg(e.message || 'Could not reject video.');
@@ -1568,9 +1578,9 @@ export function PublishingView() {
       <div className="card mb">
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <div>
-            <h3 style={{ margin: 0 }}>Watch Generated Video Before Publishing</h3>
+            <h3 style={{ margin: 0 }}>Owner Video Review — Approve / Reject</h3>
             <div className="muted" style={{ fontSize: 12, marginTop: 3 }}>
-              Review picture, Hindi voice, music, and pacing right here in the app before approving any upload.
+              Only you (the Owner) can give final approval. QA agents can recommend approval but cannot override your decision. Public publishing remains subject to your explicit permission.
             </div>
           </div>
           <button className="btn sm" onClick={load}><RefreshCw size={13} /> Refresh</button>
@@ -1644,6 +1654,9 @@ export function PublishingView() {
                 <a className="btn sm" href={activePreview.video_url} target="_blank" rel="noreferrer">
                   <ExternalLink size={12} /> Open Video File
                 </a>
+                <a className="btn sm" href={activePreview.video_url} download>
+                  <Download size={12} /> Download MP4
+                </a>
                 {activePreview.project_id && !activePreview.staged_record_id && (
                   <button className="btn sm primary" onClick={() => stageYT(activePreview.project_id)}>
                     Stage for YouTube (Private)
@@ -1652,6 +1665,9 @@ export function PublishingView() {
                 {activePreview.staged_record_id && activePreview.publish_status !== 'published' && (activePreview.approval_status === 'rejected' || activePreview.publish_status === 'rejected') && (
                   <>
                     <span className="badge danger">rejected</span>
+                    {activeRecord?.regeneration_status && activeRecord.regeneration_status !== 'none' && (
+                      <span className="badge warn">Revision: {activeRecord.regeneration_status}</span>
+                    )}
                     <button
                       className="btn sm"
                       onClick={() => reopenRecord(activePreview.staged_record_id, activePreview.title)}
@@ -1666,13 +1682,13 @@ export function PublishingView() {
                       className="btn sm primary"
                       onClick={() => approveRecord(activePreview.staged_record_id, activePreview.title)}
                     >
-                      <CheckCircle2 size={12} /> Approve Private
+                      <CheckCircle2 size={12} /> APPROVE VIDEO
                     </button>
                     <button
                       className="btn sm danger"
                       onClick={() => rejectRecord(activePreview.staged_record_id, activePreview.title)}
                     >
-                      <XCircle size={12} /> Reject
+                      <XCircle size={12} /> REJECT VIDEO
                     </button>
                   </>
                 )}
@@ -1688,12 +1704,71 @@ export function PublishingView() {
                       className="btn sm danger"
                       onClick={() => rejectRecord(activePreview.staged_record_id, activePreview.title)}
                     >
-                      <XCircle size={12} /> Reject
+                      <XCircle size={12} /> REJECT VIDEO
                     </button>
                   </>
                 )}
               </div>
             </div>
+
+            {activeRecord && (
+              <div className="grid-2 mt" style={{ gap: 12 }}>
+                <div className="card" style={{ padding: 12 }}>
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <strong style={{ fontSize: 13 }}>Version History ({(activeRecord.versions || []).length})</strong>
+                    <span className="badge info">Production: {activeRecord.production_status}</span>
+                  </div>
+                  {(activeRecord.versions || []).length === 0 ? (
+                    <div className="muted mt" style={{ fontSize: 12 }}>No preserved video files linked to this project.</div>
+                  ) : (
+                    <div className="table-wrap mt">
+                      <table>
+                        <thead><tr><th>Ver.</th><th>Role</th><th>Specs</th><th>Actions</th></tr></thead>
+                        <tbody>
+                          {(activeRecord.versions || []).map((v: any) => (
+                            <tr key={v.asset_id}>
+                              <td><strong>{v.version_id}</strong></td>
+                              <td><span className={`badge ${v.asset_role === 'final' ? 'ok' : 'warn'}`}>{v.asset_role}</span></td>
+                              <td className="muted" style={{ fontSize: 11 }}>{v.duration_sec ? `${Number(v.duration_sec).toFixed(1)}s` : '—'} · {v.width && v.height ? `${v.width}×${v.height}` : '—'}</td>
+                              <td className="row" style={{ gap: 4 }}>
+                                {v.video_url && <a className="btn sm" href={v.video_url} target="_blank" rel="noreferrer"><Play size={10} /> Watch</a>}
+                                {v.video_url && <a className="btn sm" href={v.video_url} download><Download size={10} /> Save</a>}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="card" style={{ padding: 12 }}>
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <strong style={{ fontSize: 13 }}>Approval / Rejection &amp; Revision History</strong>
+                    <span className={`badge ${activeRecord.qa_recommendation === 'recommend_approve' ? 'ok' : 'warn'}`}>
+                      QA: {activeRecord.qa_recommendation}
+                    </span>
+                  </div>
+                  {(activeRecord.review_history || []).length === 0 ? (
+                    <div className="muted mt" style={{ fontSize: 12 }}>No review decisions recorded yet.</div>
+                  ) : (
+                    <div className="mt" style={{ fontSize: 12, maxHeight: 160, overflowY: 'auto' }}>
+                      {(activeRecord.review_history || []).slice().reverse().map((h: any, idx: number) => (
+                        <div key={idx} style={{ borderBottom: '1px solid var(--border)', padding: '6px 0' }}>
+                          <span className={`badge ${h.event === 'approved' ? 'ok' : (h.event === 'rejected' ? 'danger' : 'info')}`}>{h.event}</span>
+                          {' '}<strong>{h.actor}</strong> <span className="muted">· {String(h.timestamp || '').slice(0, 19).replace('T', ' ')}</span>
+                          {h.reason && <div className="muted" style={{ color: '#fb7185' }}>Reason: {h.reason}</div>}
+                          {h.analysis?.detected_issues?.length > 0 && (
+                            <div className="muted">Issues: {h.analysis.detected_issues.join(', ')} → {(h.analysis.targeted_agents || []).join(', ')}</div>
+                          )}
+                          {h.revision_job_id && <div className="muted">Revision Job: <code>{String(h.revision_job_id).slice(0, 8)}</code> ({activeRecord.regeneration_status})</div>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             {!ytAcct && (
               <div className="muted mt" style={{ fontSize: 12 }}>
                 YouTube `.env` credentials are saved — complete the 1-time Google login below before uploading.

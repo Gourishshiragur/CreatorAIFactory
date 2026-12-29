@@ -167,8 +167,11 @@ export const api = {
   publishing: () => req<any>('/publishing'),
   youtubeAuthUrl: () => req<any>('/publishing/youtube/auth-url'),
   approvePublish: (id: string, body: any) => req<any>(`/publishing/${id}/approve`, { method: 'POST', body: JSON.stringify(body) }),
-  rejectPublish: (id: string, reason = '') => req<any>(`/publishing/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  rejectPublish: (id: string, reason = '', queueRevision = true) =>
+    req<any>(`/publishing/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason, queue_revision: queueRevision }) }),
   reopenPublish: (id: string) => req<any>(`/publishing/${id}/reopen`, { method: 'POST' }),
+  resubmitRevised: (id: string) => req<any>(`/publishing/${id}/resubmit-revised`, { method: 'POST' }),
+  characterLibrary: () => req<any>('/characters/library'),
   uploadYouTube: (id: string) => req<any>(`/publishing/${id}/upload-youtube`, { method: 'POST' }),
   stageYouTube: (projectId: string) => req<any>(`/publishing/projects/${projectId}/stage-youtube`, { method: 'POST' }),
   stageInstagram: (projectId: string) => req<any>(`/publishing/projects/${projectId}/stage-instagram`, { method: 'POST' }),
