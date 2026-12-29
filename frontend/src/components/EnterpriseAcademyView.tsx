@@ -16,18 +16,31 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { api } from '../api';
+import {
+  ArchitectMentorPanel,
+  CaifLiveExplorerPanel,
+  CaseStudiesPanel,
+  CloudMatrixPanel,
+  InterviewsPanel,
+  LearningPathPanel,
+  PortfolioPanel,
+} from './AcademyArchitectPanels';
 import { AcademyLessonViewer } from './AcademyLessonViewer';
 import { AnimatedDiagramsPanel } from './AnimatedDiagrams';
 import { AcademyView } from './StudioViews';
 
 type AcademySection =
+  | 'path'
   | 'home'
+  | 'cloud_matrix'
   | 'de'
   | 'genai'
   | 'agentic'
   | 'animations'
   | 'sql_lab'
   | 'coverage'
+  | 'caif_live'
+  | 'case_studies'
   | 'incidents'
   | 'simulator'
   | 'design'
@@ -35,36 +48,62 @@ type AcademySection =
   | 'adrs'
   | 'source'
   | 'github_cases'
+  | 'mentor'
+  | 'interviews'
+  | 'portfolio'
   | 'progress'
   | 'competencies';
 
 const TOP_TABS: { id: string; label: string; defaultSection: AcademySection; items: { id: AcademySection; label: string }[] }[] = [
   {
     id: 'learn',
-    label: 'Learn',
-    defaultSection: 'home',
+    label: 'Learning Path',
+    defaultSection: 'path',
     items: [
-      { id: 'home', label: 'Start Here' },
-      { id: 'de', label: 'Data Eng (1–13)' },
-      { id: 'genai', label: 'GenAI (14–17)' },
-      { id: 'agentic', label: 'Agentic AI (18–24)' },
+      { id: 'path', label: 'Levels 1–6' },
+      { id: 'home', label: 'Start & 2h Guide' },
+      { id: 'cloud_matrix', label: 'Cloud Matrix & Docs' },
     ],
   },
   {
-    id: 'animations',
-    label: 'Animations',
-    defaultSection: 'animations',
+    id: 'curriculum',
+    label: 'Curriculum',
+    defaultSection: 'de',
     items: [
+      { id: 'de', label: 'Data Eng (1–13)' },
+      { id: 'genai', label: 'GenAI (14–17)' },
+      { id: 'agentic', label: 'Agentic AI (18–24)' },
       { id: 'animations', label: 'Diagrams' },
     ],
   },
   {
     id: 'labs',
-    label: 'Labs',
+    label: 'Labs & Engines',
     defaultSection: 'sql_lab',
     items: [
-      { id: 'sql_lab', label: 'SQL & Python Labs' },
-      { id: 'coverage', label: 'Engines' },
+      { id: 'sql_lab', label: 'DuckDB & Python Labs' },
+      { id: 'coverage', label: 'Engines & Coverage' },
+    ],
+  },
+  {
+    id: 'live_caif',
+    label: 'Live CAIF Data',
+    defaultSection: 'caif_live',
+    items: [
+      { id: 'caif_live', label: 'Pipeline Explorer' },
+      { id: 'journal', label: 'Agent Logs' },
+      { id: 'adrs', label: 'Decisions (ADRs)' },
+      { id: 'source', label: 'Source Code' },
+    ],
+  },
+  {
+    id: 'architecture',
+    label: 'Architecture',
+    defaultSection: 'case_studies',
+    items: [
+      { id: 'case_studies', label: '8 Case Studies' },
+      { id: 'design', label: 'Design Workshop' },
+      { id: 'github_cases', label: 'GitHub Repos' },
     ],
   },
   {
@@ -74,26 +113,33 @@ const TOP_TABS: { id: string; label: string; defaultSection: AcademySection; ite
     items: [
       { id: 'incidents', label: 'Real Incidents' },
       { id: 'simulator', label: 'Simulator' },
-      { id: 'journal', label: 'Agent Logs' },
-      { id: 'adrs', label: 'Decisions (ADRs)' },
-      { id: 'source', label: 'Source Code' },
     ],
   },
   {
-    id: 'progress',
-    label: 'Progress',
-    defaultSection: 'competencies',
+    id: 'mentor_portfolio',
+    label: 'Mentor & Portfolio',
+    defaultSection: 'mentor',
     items: [
-      { id: 'competencies', label: 'Skills' },
-      { id: 'design', label: 'Design Practice' },
+      { id: 'mentor', label: '7-Role AI Mentor' },
+      { id: 'interviews', label: 'Timed Interviews' },
+      { id: 'portfolio', label: 'Portfolio' },
+      { id: 'competencies', label: 'Skills Matrix' },
       { id: 'progress', label: 'Saved & Done' },
-      { id: 'github_cases', label: 'GitHub Repos' },
     ],
   },
 ];
 
 export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }) {
-  const [section, setSection] = useState<AcademySection>('home');
+  const [section, setSection] = useState<AcademySection>('path');
+  const [learningPath, setLearningPath] = useState<any>(null);
+  const [labDatasets, setLabDatasets] = useState<any[]>([]);
+  const [activeDataset, setActiveDataset] = useState('orders');
+  const [caifExplorer, setCaifExplorer] = useState<any>(null);
+  const [caseStudies, setCaseStudies] = useState<any[]>([]);
+  const [mentorRoles, setMentorRoles] = useState<any[]>([]);
+  const [interviews, setInterviews] = useState<any[]>([]);
+  const [portfolio, setPortfolio] = useState<any>(null);
+  const [critiqueOut, setCritiqueOut] = useState<any>(null);
   const [overview, setOverview] = useState<any>(null);
   const [modules, setModules] = useState<any[]>([]);
   const [selectedMod, setSelectedMod] = useState<any>(null);
@@ -133,10 +179,32 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
 
   const loadSection = useCallback(async () => {
     try {
-      if (section === 'home') {
+      if (section === 'path' || section === 'cloud_matrix') {
+        setLearningPath(await api.academyLearningPath());
+      } else if (section === 'home') {
         const [ov, gs] = await Promise.all([api.academyOverview(), api.academyGuidedSession(120).catch(() => null)]);
         setOverview(ov);
         if (gs) setGuided(gs);
+      } else if (section === 'sql_lab') {
+        if (labDatasets.length === 0) {
+          const ds = await api.academyLabDatasets();
+          setLabDatasets(ds.datasets || []);
+        }
+      } else if (section === 'caif_live') {
+        setCaifExplorer(await api.academyCaifLiveExplorer());
+      } else if (section === 'case_studies') {
+        const r = await api.academyCaseStudies();
+        setCaseStudies(r.case_studies || []);
+      } else if (section === 'mentor') {
+        if (mentorRoles.length === 0) {
+          const r = await api.academyMentorRoles();
+          setMentorRoles(r.roles || []);
+        }
+      } else if (section === 'interviews') {
+        const r = await api.academyInterviews();
+        setInterviews(r.questions || []);
+      } else if (section === 'portfolio') {
+        setPortfolio(await api.academyPortfolio());
       } else if (section === 'de' || section === 'genai' || section === 'agentic' || section === 'progress') {
         const track = section === 'de' ? 'data_engineering' : section === 'genai' ? 'genai' : section === 'agentic' ? 'agentic_ai' : undefined;
         const r = await api.academyModules(track, search || undefined);
@@ -157,8 +225,11 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
         const r = await api.academySimulations();
         setSims(r.simulations || []);
       } else if (section === 'design') {
-        const r = await api.academyDesignChallenges();
-        setChallenges(r.challenges || []);
+        const [r, csRes] = await Promise.all([api.academyDesignChallenges(), api.academyCaseStudies().catch(() => ({ case_studies: [] }))]);
+        const base = r.challenges || [];
+        const existingKeys = new Set(base.map((x: any) => x.key));
+        const extra = (csRes.case_studies || []).filter((x: any) => !existingKeys.has(x.key));
+        setChallenges([...base, ...extra]);
       } else if (section === 'competencies') {
         setCompData(await api.academyCompetencies());
       } else if (section === 'coverage') {
@@ -169,7 +240,7 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
     } catch (e: any) {
       setMsg(e?.message || 'Failed loading Academy data.');
     }
-  }, [section, domainFilter, search]);
+  }, [section, domainFilter, search, labDatasets.length, mentorRoles.length]);
 
   useEffect(() => {
     loadSection();
@@ -258,6 +329,56 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
         })()}
         {msg && <div className="alert ok mt">{msg}</div>}
       </div>
+
+      {/* NEW: LEVELS 1–6 LEARNING PATH */}
+      {section === 'path' && (
+        <LearningPathPanel
+          data={learningPath}
+          onOpenModule={async (moduleNumber, track) => {
+            const target: AcademySection = track === 'data_engineering' ? 'de' : track === 'genai' ? 'genai' : 'agentic';
+            setSection(target);
+            try {
+              const r = await api.academyModules(track);
+              const list = r.modules || [];
+              setModules(list);
+              const found = list.find((m: any) => m.module_number === moduleNumber);
+              if (found) setSelectedMod(found);
+            } catch {
+              /* fallback handled by loadSection */
+            }
+          }}
+          onOpenCloudMatrix={() => setSection('cloud_matrix')}
+        />
+      )}
+
+      {/* NEW: CROSS-CLOUD EQUIVALENCE & OFFICIAL DOCS */}
+      {section === 'cloud_matrix' && <CloudMatrixPanel data={learningPath} />}
+
+      {/* NEW: READ-ONLY LIVE CAIF PIPELINE EXPLORER */}
+      {section === 'caif_live' && <CaifLiveExplorerPanel data={caifExplorer} onRefresh={loadSection} />}
+
+      {/* NEW: 8 COMPLETE INDUSTRY ARCHITECTURE CASE STUDIES */}
+      {section === 'case_studies' && (
+        <CaseStudiesPanel
+          caseStudies={caseStudies}
+          onOpenInWorkshop={(cs) => {
+            setActiveCh(cs);
+            setChResult(null);
+            setCritiqueOut(null);
+            setChForm({ response: '', tradeoffs: '' });
+            setSection('design');
+          }}
+        />
+      )}
+
+      {/* NEW: 7-ROLE AI ARCHITECT MENTOR */}
+      {section === 'mentor' && <ArchitectMentorPanel roles={mentorRoles} />}
+
+      {/* NEW: TIMED INTERVIEWS */}
+      {section === 'interviews' && <InterviewsPanel questions={interviews} onSubmitted={loadSection} />}
+
+      {/* NEW: UNIFIED HONEST LEARNER PORTFOLIO */}
+      {section === 'portfolio' && <PortfolioPanel data={portfolio} />}
 
       {/* ACADEMY HOME */}
       {section === 'home' && overview && (
@@ -696,7 +817,7 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
           <div className="grid-2 mt">
             <div style={{ display: 'grid', gap: 8 }}>
               {challenges.map((ch) => (
-                <div key={ch.key} className="card" style={{ background: activeCh?.key === ch.key ? 'rgba(56,189,248,0.08)' : 'var(--surface-2)', cursor: 'pointer', padding: 12 }} onClick={() => { setActiveCh(ch); setChResult(null); setChForm({ response: '', tradeoffs: '' }); }}>
+                <div key={ch.key} className="card" style={{ background: activeCh?.key === ch.key ? 'rgba(56,189,248,0.08)' : 'var(--surface-2)', cursor: 'pointer', padding: 12 }} onClick={() => { setActiveCh(ch); setChResult(null); setCritiqueOut(null); setChForm({ response: '', tradeoffs: '' }); }}>
                   <strong>{ch.title}</strong>
                   <div className="row mt" style={{ gap: 6 }}>
                     <span className="badge info">{ch.domain}</span>
@@ -713,9 +834,34 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
                   <p className="muted">{activeCh.prompt}</p>
                   <textarea className="input mt" rows={5} placeholder="Architecture, data/state modeling, failure handling, security & governance..." value={chForm.response} onChange={(e) => setChForm({ ...chForm, response: e.target.value })} />
                   <textarea className="input mt" rows={3} placeholder="Cost estimation, alternatives & architectural trade-offs..." value={chForm.tradeoffs} onChange={(e) => setChForm({ ...chForm, tradeoffs: e.target.value })} />
-                  <button className="btn sm primary mt" onClick={async () => {
-                    setChResult(await api.submitAcademyDesignChallenge({ target_key: activeCh.key, domain: activeCh.domain, response_text: chForm.response, tradeoffs_text: chForm.tradeoffs }));
-                  }}>Submit Architecture Review</button>
+                  <div className="row mt" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <button className="btn sm" onClick={async () => {
+                      setCritiqueOut(await api.academyArchitectureCritique({
+                        design_text: chForm.response,
+                        tradeoffs_text: chForm.tradeoffs,
+                        case_key: activeCh.key,
+                      }));
+                    }}>Get Socratic Critique</button>
+                    <button className="btn sm primary" onClick={async () => {
+                      setChResult(await api.submitAcademyDesignChallenge({ target_key: activeCh.key, domain: activeCh.domain, response_text: chForm.response, tradeoffs_text: chForm.tradeoffs }));
+                    }}>Submit Architecture Review</button>
+                  </div>
+                  {critiqueOut && (
+                    <div className="card mt" style={{ background: '#0f172a', borderColor: 'rgba(56,189,248,0.45)' }}>
+                      <strong>Socratic Architect Critique — Pillars Covered: {critiqueOut.score}%</strong>
+                      <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        {Object.entries(critiqueOut.pillars_covered || {}).map(([k, v]) => (
+                          <span key={k} className={`badge ${v ? 'ok' : 'warn'}`}>{k}: {v ? 'addressed' : 'missing'}</span>
+                        ))}
+                      </div>
+                      {(critiqueOut.guiding_questions || []).length > 0 && (
+                        <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12 }}>
+                          {critiqueOut.guiding_questions.map((q: string) => <li key={q}>{q}</li>)}
+                        </ul>
+                      )}
+                      {critiqueOut.case_hint && <div className="muted mt" style={{ fontSize: 11.5 }}><strong>Trade-off lens:</strong> {critiqueOut.case_hint}</div>}
+                    </div>
+                  )}
                   {chResult && (
                     <div className="alert ok mt">
                       <strong>Rubric Coverage Score: {chResult.score}/100</strong>
@@ -740,23 +886,59 @@ export function EnterpriseAcademyView({ onProduced }: { onProduced: () => void }
       {section === 'sql_lab' && (
         <div style={{ display: 'grid', gap: 16 }}>
           <div className="card">
-            <h3>Executable Data Engineering SQL Lab (In-Memory DuckDB, Read-Only, ₹0)</h3>
-            <p className="muted" style={{ fontSize: 12 }}>
-              Practice real SQL against preloaded <code>customers</code> (includes SCD2 rows) and <code>orders</code> (includes NULL/GUEST skew rows). Write queries are blocked safely.
+            <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <h3 style={{ margin: 0 }}>Executable Data Engineering SQL Lab (In-Memory DuckDB, Read-Only, ₹0)</h3>
+              <span className="badge ok">ACTUAL EXECUTION</span>
+            </div>
+            <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+              Switch across 4 real domain datasets (<code>orders</code>, <code>banking</code>, <code>iot</code>, <code>healthcare</code>). Write/DDL/file statements are blocked safely.
             </p>
             <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <button className="btn sm" onClick={() => setSqlQuery("SELECT COALESCE(customer_id, 'NULL') AS key_id, COUNT(*) AS order_cnt, ROUND(SUM(amount), 2) AS total_amt\nFROM orders\nGROUP BY 1\nORDER BY order_cnt DESC")}>Skew Check</button>
-              <button className="btn sm" onClick={() => setSqlQuery("SELECT c.name, c.segment, c.is_current, c.valid_from\nFROM customers c\nWHERE c.customer_id = 'C002'\nORDER BY c.valid_from DESC")}>SCD2 History</button>
-              <button className="btn sm" onClick={() => setSqlQuery("WITH ranked AS (\n  SELECT order_id, customer_id, amount, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY amount DESC) AS rn\n  FROM orders WHERE status = 'PAID'\n)\nSELECT * FROM ranked WHERE rn = 1")}>Window Fn (Top Order)</button>
+              {(labDatasets.length > 0 ? labDatasets : [{ id: 'orders', label: 'Retail Orders & SCD2 Customers', presets: [] }]).map((ds: any) => (
+                <button
+                  key={ds.id}
+                  className={`btn sm ${activeDataset === ds.id ? 'primary' : ''}`}
+                  onClick={() => {
+                    setActiveDataset(ds.id);
+                    if (ds.presets?.[0]?.sql) setSqlQuery(ds.presets[0].sql);
+                    setSqlOut(null);
+                  }}
+                >
+                  {ds.label.split('(')[0].trim()}
+                </button>
+              ))}
+            </div>
+            <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {((labDatasets.find((d: any) => d.id === activeDataset)?.presets) || [
+                { title: 'Skew Check', level: 'L2', sql: "SELECT COALESCE(customer_id, 'NULL') AS key_id, COUNT(*) AS order_cnt, ROUND(SUM(amount), 2) AS total_amt\nFROM orders\nGROUP BY 1\nORDER BY order_cnt DESC" },
+                { title: 'SCD2 History', level: 'L4', sql: "SELECT c.name, c.segment, c.is_current, c.valid_from\nFROM customers c\nWHERE c.customer_id = 'C002'\nORDER BY c.valid_from DESC" },
+                { title: 'EXPLAIN Plan', level: 'L2', sql: "EXPLAIN SELECT customer_id, SUM(amount) FROM orders WHERE status = 'PAID' GROUP BY 1" },
+              ]).map((p: any) => (
+                <button key={p.title} className="btn sm" style={{ fontSize: 11 }} onClick={() => setSqlQuery(p.sql)}>
+                  [{p.level}] {p.title}
+                </button>
+              ))}
             </div>
             <textarea className="input mt" rows={5} style={{ fontFamily: 'monospace' }} value={sqlQuery} onChange={(e) => setSqlQuery(e.target.value)} />
             <div className="mt">
-              <button className="btn sm primary" onClick={async () => setSqlOut(await api.academyRunSqlLab(sqlQuery))}>Run SQL Query</button>
+              <button className="btn sm primary" onClick={async () => setSqlOut(await api.academyRunSqlLab(sqlQuery, activeDataset))}>Run SQL Query</button>
             </div>
             {sqlOut && (
               sqlOut.ok ? (
                 <div className="mt">
-                  <div className="muted" style={{ fontSize: 11.5 }}>{sqlOut.engine} · {sqlOut.row_count} row(s) · {sqlOut.elapsed_ms} ms</div>
+                  <div className="muted" style={{ fontSize: 11.5 }}>
+                    <span className="badge ok" style={{ marginRight: 6 }}>{sqlOut.execution_mode_label || 'ACTUAL EXECUTION'}</span>
+                    {sqlOut.engine} · Dataset: <code>{sqlOut.dataset || activeDataset}</code> · {sqlOut.row_count} row(s) · {sqlOut.elapsed_ms} ms
+                  </div>
+                  {(sqlOut.tables || []).length > 0 && (
+                    <div className="row mt" style={{ gap: 6, flexWrap: 'wrap', fontSize: 11 }}>
+                      {sqlOut.tables.map((tb: any) => (
+                        <span key={tb.name} className="badge">
+                          <strong>{tb.name}</strong>: {(tb.columns || []).map((c: any) => `${c.name}:${c.type}`).join(', ')}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <div className="table-wrap mt">
                     <table>
                       <thead><tr>{(sqlOut.columns || []).map((c: string) => <th key={c}>{c}</th>)}</tr></thead>

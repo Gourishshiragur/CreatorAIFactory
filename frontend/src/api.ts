@@ -118,7 +118,20 @@ export const api = {
   academyDesignChallenges: () => req<any>('/academy/design-challenges'),
   submitAcademyDesignChallenge: (body: any) => req<any>('/academy/design-challenges/submit', { method: 'POST', body: JSON.stringify(body) }),
   academyCompetencies: () => req<any>('/academy/competencies'),
-  academyRunSqlLab: (query: string) => req<any>('/academy/labs/run-sql', { method: 'POST', body: JSON.stringify({ query }) }),
+  academyRunSqlLab: (query: string, dataset = 'orders') => req<any>('/academy/labs/run-sql', { method: 'POST', body: JSON.stringify({ query, dataset }) }),
+  academyLearningPath: () => req<any>('/academy/learning-path'),
+  academyLabDatasets: () => req<any>('/academy/lab-datasets'),
+  academyCaifLiveExplorer: () => req<any>('/academy/caif-live-explorer'),
+  academyCaseStudies: () => req<any>('/academy/case-studies'),
+  academyArchitectureCritique: (body: { design_text: string; tradeoffs_text?: string; case_key?: string }) =>
+    req<any>('/academy/architecture-critique', { method: 'POST', body: JSON.stringify(body) }),
+  academyMentorRoles: () => req<any>('/academy/mentor/roles'),
+  academyAskMentor: (body: { role: string; question: string; context_topic?: string }) =>
+    req<any>('/academy/mentor/ask', { method: 'POST', body: JSON.stringify(body) }),
+  academyInterviews: () => req<any>('/academy/interviews'),
+  academySubmitInterview: (body: { question_id: string; answer_text: string }) =>
+    req<any>('/academy/interviews/submit', { method: 'POST', body: JSON.stringify(body) }),
+  academyPortfolio: () => req<any>('/academy/portfolio'),
   academyRunPythonLab: (code: string) => req<any>('/academy/labs/run-python', { method: 'POST', body: JSON.stringify({ code }) }),
   academySimulatePipeline: (sim_type: string) => req<any>('/academy/labs/simulate', { method: 'POST', body: JSON.stringify({ sim_type }) }),
   academyModuleLessons: (moduleNumber: number) => req<any>(`/academy/modules/${moduleNumber}/lessons`),

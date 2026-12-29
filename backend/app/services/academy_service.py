@@ -1163,11 +1163,12 @@ class AcademyService:
     # EXECUTABLE LOCAL DUCKDB SQL LAB (Strict read-only, zero cost)
     # ------------------------------------------------------------------
 
-    def run_sql_lab(self, query: str) -> dict[str, Any]:
-        """Execute a real read-only SQL query against an in-memory DuckDB Banking/Orders dataset."""
+    def run_sql_lab(self, query: str, dataset: str = "orders") -> dict[str, Any]:
+        """Execute a real read-only SQL query against an in-memory DuckDB domain dataset."""
         import re
         import time
         import duckdb
+        from app.services.academy_architect_extension import LAB_DATASETS
 
         q = (query or "").strip().rstrip(";")
         if not q:
@@ -1179,33 +1180,39 @@ class AcademyService:
         if re.search(r"\b(DROP|DELETE|INSERT|UPDATE|ALTER|CREATE|ATTACH|DETACH|COPY|PRAGMA|READ_CSV|READ_PARQUET|HTTP)\b", q, re.I):
             return {"ok": False, "error": "Forbidden statement in read-only SQL lab sandbox."}
 
+        ds_key = (dataset or "orders").strip().lower()
+        if ds_key not in LAB_DATASETS:
+            return {"ok": False, "error": f"Unknown dataset '{ds_key}'. Valid: {', '.join(LAB_DATASETS.keys())}"}
+        ds = LAB_DATASETS[ds_key]
+
         con = duckdb.connect(":memory:")
         try:
-            con.execute("""
-                CREATE TABLE customers (customer_id VARCHAR, name VARCHAR, segment VARCHAR, city VARCHAR, is_current BOOLEAN, valid_from DATE);
-                INSERT INTO customers VALUES
-                  ('C001','Aarav','Retail','Bengaluru',true,'2025-01-01'),
-                  ('C002','Meera','Premier','Mumbai',true,'2025-03-10'),
-                  ('C002','Meera','Standard','Mumbai',false,'2024-01-01'),
-                  ('C003','Rohan','SMB','Pune',true,'2025-06-01'),
-                  ('GUEST','Guest Pool','Anon','NA',true,'2024-01-01');
-                CREATE TABLE orders (order_id INT, customer_id VARCHAR, amount DOUBLE, status VARCHAR, created_at DATE);
-                INSERT INTO orders VALUES
-                  (101,'C001',1200.0,'PAID','2026-01-05'),
-                  (102,'C002',4500.0,'PAID','2026-01-06'),
-                  (103,'C001',800.0,'FAILED','2026-01-07'),
-                  (104,NULL,300.0,'PAID','2026-01-07'),
-                  (105,'GUEST',150.0,'PAID','2026-01-08'),
-                  (106,'GUEST',220.0,'PAID','2026-01-08'),
-                  (107,'C003',9800.0,'PAID','2026-01-10'),
-                  (108,'C002',3100.0,'PAID','2026-01-12');
-            """)
+            con.execute(ds["setup_sql"])
+            # Introspect schema metadata so learners see exact columns/types for the active dataset
+            tables = []
+            for (tbl_name,) in con.execute("SHOW TABLES").fetchall():
+                desc_rows = con.execute(f"DESCRIBE {tbl_name}").fetchall()
+                tables.append({
+                    "name": tbl_name,
+                    "columns": [{"name": r[0], "type": r[1]} for r in desc_rows],
+                })
             t0 = time.perf_counter()
             rel = con.execute(q)
             cols = [d[0] for d in (rel.description or [])]
             rows = [[str(v) if v is not None else None for v in r] for r in rel.fetchmany(50)]
             ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            return {"ok": True, "execution_mode_label": "ACTUAL EXECUTION", "engine": f"DuckDB {duckdb.__version__} (in-memory)", "columns": cols, "rows": rows, "row_count": len(rows), "elapsed_ms": ms}
+            return {
+                "ok": True,
+                "execution_mode_label": "ACTUAL EXECUTION",
+                "engine": f"DuckDB {duckdb.__version__} (in-memory)",
+                "dataset": ds_key,
+                "dataset_label": ds["label"],
+                "tables": tables,
+                "columns": cols,
+                "rows": rows,
+                "row_count": len(rows),
+                "elapsed_ms": ms,
+            }
         except Exception as exc:
             return {"ok": False, "error": str(exc)[:300]}
         finally:

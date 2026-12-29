@@ -397,7 +397,7 @@ LESSONS_GENAI_AGENTIC_DEPTH_M14_M24: list[dict] = [
         task="Add a `qa_passed=False, retries=2` case and verify `route()` returns `'failed'`.",
         dbg="Why does a non-deterministic timestamp inside a node break replay debugging?",
         iv=[{"q": "How do reducers work in LangGraph?", "a": "Reducers define how parallel node updates merge into a shared state key (e.g., appending execution logs rather than overwriting)."}],
-        caif_ref="backend/app/orchestration/graph.py", ref_title="LangGraph Persistence & Interrupts", ref_url="https://langchain-ai.github.io/langgraph/concepts/persistence/",
+        caif_ref="backend/app/workflows/orchestrator.py", ref_title="LangGraph Persistence & Interrupts", ref_url="https://langchain-ai.github.io/langgraph/concepts/persistence/",
     ),
 
     # M20-L02

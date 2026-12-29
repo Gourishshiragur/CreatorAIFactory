@@ -3507,7 +3507,86 @@ def academy_competencies(db: Session = Depends(get_db)):
 @router.post("/academy/labs/run-sql")
 def academy_run_sql_lab(body: dict[str, Any]):
     from app.services.academy_service import AcademyService
-    return AcademyService().run_sql_lab(str(body.get("query") or ""))
+    return AcademyService().run_sql_lab(str(body.get("query") or ""), str(body.get("dataset") or "orders"))
+
+
+@router.get("/academy/learning-path")
+def academy_learning_path(db: Session = Depends(get_db)):
+    from app.services.academy_architect_extension import get_learning_path_payload
+    return get_learning_path_payload(db)
+
+
+@router.get("/academy/lab-datasets")
+def academy_lab_datasets():
+    from app.services.academy_architect_extension import list_lab_datasets_public
+    return {"datasets": list_lab_datasets_public()}
+
+
+@router.get("/academy/caif-live-explorer")
+def academy_caif_live_explorer(db: Session = Depends(get_db)):
+    from app.services.academy_architect_extension import build_live_caif_pipeline_explorer
+    return build_live_caif_pipeline_explorer(db)
+
+
+@router.get("/academy/case-studies")
+def academy_case_studies():
+    from app.services.academy_architect_extension import ARCHITECT_CASE_STUDIES
+    return {"case_studies": ARCHITECT_CASE_STUDIES}
+
+
+@router.post("/academy/architecture-critique")
+def academy_architecture_critique(body: dict[str, Any]):
+    from app.services.academy_architect_extension import critique_architecture_socratic
+    return critique_architecture_socratic(
+        design_text=str(body.get("design_text") or ""),
+        tradeoffs_text=str(body.get("tradeoffs_text") or ""),
+        case_key=str(body.get("case_key") or ""),
+    )
+
+
+@router.get("/academy/mentor/roles")
+def academy_mentor_roles():
+    from app.services.academy_architect_extension import MENTOR_ROLES
+    return {"roles": MENTOR_ROLES}
+
+
+@router.post("/academy/mentor/ask")
+def academy_mentor_ask(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_architect_extension import ask_architect_mentor
+    res = ask_architect_mentor(
+        db=db,
+        role=str(body.get("role") or "data_engineering_tutor"),
+        question=str(body.get("question") or ""),
+        context_topic=str(body.get("context_topic") or ""),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Mentor error"))
+    return res
+
+
+@router.get("/academy/interviews")
+def academy_interviews():
+    from app.services.academy_architect_extension import list_interview_questions_public
+    return {"questions": list_interview_questions_public()}
+
+
+@router.post("/academy/interviews/submit")
+def academy_interviews_submit(body: dict[str, Any], db: Session = Depends(get_db)):
+    from app.services.academy_architect_extension import evaluate_interview_answer
+    res = evaluate_interview_answer(
+        db=db,
+        question_id=str(body.get("question_id") or ""),
+        answer_text=str(body.get("answer_text") or ""),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Interview grading error"))
+    return res
+
+
+@router.get("/academy/portfolio")
+def academy_portfolio(db: Session = Depends(get_db)):
+    from app.services.academy_architect_extension import build_learner_portfolio
+    return build_learner_portfolio(db)
 
 
 @router.get("/academy/coverage-matrix")
