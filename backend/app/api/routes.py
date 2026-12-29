@@ -2101,6 +2101,111 @@ def produce_cinematic_in_app_endpoint(project_id: str, body: dict[str, Any] | No
     return res
 
 
+@router.get("/filmmaking/vocabulary")
+def get_filmmaking_vocabulary():
+    """Professional camera/lens/movement/lighting look vocabulary (visual instructions only)."""
+    from app.services.cinematography_language import list_filmmaking_vocabulary
+    return {"ok": True, **list_filmmaking_vocabulary()}
+
+
+@router.post("/filmmaking/cinematography-spec")
+def build_cinematography_spec_endpoint(body: dict[str, Any]):
+    from app.services.cinematography_language import build_cinematography_spec
+    return {
+        "ok": True,
+        **build_cinematography_spec(
+            camera_system=str(body.get("camera_system") or "arri_alexa_35"),
+            lens_type=str(body.get("lens_type") or "anamorphic"),
+            focal_length=str(body.get("focal_length") or "35mm"),
+            movement=str(body.get("movement") or "dolly_in"),
+            lighting=body.get("lighting") if isinstance(body.get("lighting"), list) else None,
+            subject_action=str(body.get("subject_action") or ""),
+            environment=str(body.get("environment") or ""),
+            audio_note=str(body.get("audio_note") or ""),
+            fps=int(body.get("fps") or 24),
+            lens_breathing=bool(body.get("lens_breathing", True)),
+            focus_pulling=bool(body.get("focus_pulling", False)),
+        ),
+    }
+
+
+@router.get("/filmmaking/models")
+def get_filmmaking_models_endpoint():
+    """Researched 2025/2026 video/consistency/TTS model registry + i5-8350U hardware fit + voice-acting presets."""
+    from app.services.filmmaking_model_registry import (
+        FILMMAKING_MODEL_CATALOG,
+        RESEARCH_DATE,
+        VOICE_ACTING_PRESETS,
+        assess_hardware_fit,
+    )
+    return {
+        "ok": True,
+        "research_date": RESEARCH_DATE,
+        "hardware_fit": assess_hardware_fit(),
+        "models": FILMMAKING_MODEL_CATALOG,
+        "voice_acting_presets": VOICE_ACTING_PRESETS,
+    }
+
+
+@router.post("/filmmaking/models/sync")
+def sync_filmmaking_models_endpoint(db: Session = Depends(get_db)):
+    from app.services.filmmaking_model_registry import sync_filmmaking_registry_to_db
+    return sync_filmmaking_registry_to_db(db)
+
+
+@router.post("/filmmaking/models/audit-install")
+def audit_install_script_endpoint(body: dict[str, Any]):
+    from app.services.filmmaking_model_registry import audit_install_safety
+    return {"ok": True, **audit_install_safety(str(body.get("script") or body.get("command") or ""))}
+
+
+@router.post("/filmmaking/voice/benchmark")
+def benchmark_hindi_voice_endpoint(body: dict[str, Any] | None = None, db: Session = Depends(get_db)):
+    from app.services.filmmaking_model_registry import benchmark_hindi_voice_candidates
+    payload = body or {}
+    return benchmark_hindi_voice_candidates(
+        db=db,
+        sample_text=str(payload.get("sample_text") or "सुबह के पाँच बजे थे। एक पिता अपनी थकी हुई आँखें मलते हुए... फिर से मुस्कुरा कर उठ चुका था।"),
+        try_gemini=bool(payload.get("try_gemini", True)),
+    )
+
+
+@router.post("/projects/{project_id}/production-bible")
+def build_production_bible_endpoint(project_id: str, body: dict[str, Any] | None = None, db: Session = Depends(get_db)):
+    from app.services.production_bible import build_production_bible, upsert_character_entry
+    proj = db.query(ContentProject).filter(ContentProject.id == project_id).first()
+    if not proj:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    payload = body or {}
+    for ch in payload.get("characters") or []:
+        if isinstance(ch, dict) and ch.get("name"):
+            upsert_character_entry(
+                db,
+                proj,
+                name=str(ch["name"]),
+                archetype=str(ch.get("archetype") or "lead"),
+                physical_traits=str(ch.get("physical_traits") or ""),
+                clothing=str(ch.get("clothing") or ""),
+                props=ch.get("props") if isinstance(ch.get("props"), list) else None,
+                voice_preset=str(ch.get("voice_preset") or "indian_cinematic_baritone"),
+                emotions=ch.get("emotions") if isinstance(ch.get("emotions"), list) else None,
+            )
+    return {
+        "ok": True,
+        **build_production_bible(
+            db,
+            proj,
+            locations=payload.get("locations") if isinstance(payload.get("locations"), list) else None,
+            props=payload.get("props") if isinstance(payload.get("props"), list) else None,
+            camera_system=str(payload.get("camera_system") or "arri_alexa_35"),
+            lens_type=str(payload.get("lens_type") or "anamorphic"),
+            focal_length=str(payload.get("focal_length") or "35mm"),
+            movement=str(payload.get("movement") or "dolly_in"),
+            lighting=payload.get("lighting") if isinstance(payload.get("lighting"), list) else None,
+        ),
+    }
+
+
 @router.post("/audio/mix-four-bus")
 def mix_four_bus_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
     from app.services.production_script import check_audio_quality

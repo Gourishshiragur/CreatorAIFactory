@@ -204,4 +204,10 @@ export const api = {
 
   dynamicResearch: (body: any) => req<any>('/research/dynamic', { method: 'POST', body: JSON.stringify(body) }),
   produceCinematicInApp: (projectId: string, body: any = {}) => req<any>(`/projects/${projectId}/produce-cinematic`, { method: 'POST', body: JSON.stringify(body) }),
+  filmmakingVocabulary: () => req<any>('/filmmaking/vocabulary'),
+  filmmakingModels: () => req<any>('/filmmaking/models'),
+  syncFilmmakingModels: () => req<any>('/filmmaking/models/sync', { method: 'POST' }),
+  auditInstallScript: (script: string) => req<any>('/filmmaking/models/audit-install', { method: 'POST', body: JSON.stringify({ script }) }),
+  benchmarkHindiVoices: (body: any = {}) => req<any>('/filmmaking/voice/benchmark', { method: 'POST', body: JSON.stringify(body) }),
+  buildProductionBible: (projectId: string, body: any = {}) => req<any>(`/projects/${projectId}/production-bible`, { method: 'POST', body: JSON.stringify(body) }),
 };
