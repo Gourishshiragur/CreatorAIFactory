@@ -79,7 +79,7 @@ def test_gemini_tts_mocked_pcm16_wav_conversion(tmp_path: Path):
     sent_json = mock_client.post.call_args.kwargs["json"]
     assert sent_json["generationConfig"]["responseModalities"] == ["AUDIO"]
     assert sent_json["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] == "Charon"
-    assert "serious, never comedic" in sent_json["contents"][0]["parts"][0]["text"]
+    assert "never theatrical or comedic" in sent_json["contents"][0]["parts"][0]["text"] or "serious, never comedic" in sent_json["contents"][0]["parts"][0]["text"]
 
 
 def test_gemini_tts_429_quota_handling(tmp_path: Path):

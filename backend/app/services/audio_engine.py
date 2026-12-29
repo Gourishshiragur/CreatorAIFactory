@@ -633,32 +633,36 @@ class AudioEngine:
         if not clean_text:
             return {"ok": False, "provider": "gemini_free_tts", "model": model, "error": "Empty narration text after stripping stage directions."}
 
-        # Role → Gemini prebuilt voice mapping
+        # Researched best trending human-like Hindi/English narration voices (2026)
         voice_map = {
-            "narrator": "Charon",
+            "narrator": "Charon",          # Calm lower male — chilling psychological horror / documentary
             "narrator_baritone": "Charon",
-            "man": "Orus",
-            "girl": "Aoede",
-            "announcer": "Kore",
-            "whisper": "Fenrir",
-            "supernatural": "Fenrir",
+            "man": "Fenrir" if delivery == "chase" else "Orus",  # Orus = heavy grounded male; Fenrir = breathless panic
+            "girl": "Aoede",               # Soft eerie child/female presence
+            "announcer": "Kore",           # Crisp authoritative PA announcer
+            "whisper": "Enceladus",        # Breathy lower male — #1 natural whisper / ghost feel
+            "supernatural": "Enceladus",
         }
         voice_name = voice_map.get(voice_role, "Charon")
         style_map = {
-            "opening": "Speak slowly in a deep, hushed, atmospheric Hindi horror-storyteller voice with natural pauses and clear pronunciation",
-            "suspense": "Speak softly and tensely in Hindi like a serious late-night horror thriller narrator, building dread with deliberate pauses",
-            "ghost": "Speak slowly in an eerie, chilling, quiet Hindi horror voice with crisp articulation — serious, never comedic",
-            "chase": "Speak urgently and breathlessly in Hindi like a terrifying thriller chase sequence, keeping every word clear",
-            "revelation": "Speak deeply and gravely in Hindi with emotional weight and dramatic pauses",
-            "climax": "Speak slowly, ominously, and quietly in Hindi with spine-chilling final-reveal tension",
-            "neutral": "Speak naturally and seriously in clear Hindi with warm storytelling tone",
+            "opening": "Speak slowly in a deep, hushed, atmospheric, close-mic human storyteller voice with soft natural breaths, micro-pauses, and crisp pronunciation — zero robotic cadence",
+            "suspense": "Speak softly and tensely like a late-night cinema horror narrator holding the audience's breath, with deliberate pauses and subtle vocal texture",
+            "ghost": "Speak very quietly in an eerie, breathy, chillingly calm whisper with sharp articulation — serious and haunting, never theatrical or comedic",
+            "chase": "Speak urgently and breathlessly like a real terrified thriller moment, slightly faster with audible adrenaline while keeping every word crystal clear",
+            "revelation": "Speak deeply, gravely, and emotionally with quiet weight and long dramatic pauses before key reveals",
+            "climax": "Speak slowly, ominously, and almost in a close-mic whisper with spine-chilling final-reveal tension",
+            "neutral": "Speak warmly and naturally like a real human podcast host with organic pacing, slight breaths, and zero flat AI rhythm",
         }
+        # Inject natural punctuation rhythm pauses (preserves every spoken word verbatim!)
+        paced_text = clean_text
+        if voice_role in ("narrator", "narrator_baritone", "whisper", "supernatural") and delivery in ("opening", "suspense", "ghost", "revelation", "climax"):
+            paced_text = paced_text.replace("...", "... <short pause> ")
         direction = (
             style_map.get(delivery, style_map["neutral"])
-            if voice_role in ("narrator", "narrator_baritone")
-            else f"Speak naturally as the {voice_role} character in a serious Hindi horror short film, clear pronunciation, never comedic"
+            if voice_role in ("narrator", "narrator_baritone", "whisper", "supernatural")
+            else f"Speak naturally as the {voice_role} character in a serious cinema short film, genuine human emotion, natural breathing pauses, crisp pronunciation, never comedic"
         )
-        prompt = f"{direction}: {clean_text}"
+        prompt = f"{direction}: {paced_text}"
 
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
@@ -722,7 +726,8 @@ class AudioEngine:
                 proc = subprocess.run(
                     [
                         ffmpeg, "-y", "-loglevel", "warning", "-i", str(raw_wav),
-                        "-af", "aresample=44100,loudnorm=I=-13.5:TP=-1.0:LRA=7",
+                        "-af",
+                        "aresample=44100,highpass=f=65,lowshelf=g=2.2:f=125,equalizer=f=3400:t=q:w=1.8:g=-1.8,acompressor=threshold=-20dB:ratio=2.4:attack=12:release=140,loudnorm=I=-13.5:TP=-1.0:LRA=7",
                         "-ar", "44100", "-ac", "1", str(output_wav),
                     ],
                     capture_output=True, text=True, timeout=45,
@@ -1102,3 +1107,72 @@ class AudioEngine:
         if proc.returncode != 0 or not output_wav.exists():
             return {"ok": False, "error": (proc.stderr or "FFmpeg mix failed")[-500:]}
         return {"ok": True, "path": str(output_wav), "duration_sec": round(self.get_wav_duration(output_wav), 3)}
+
+
+TRENDING_NARRATION_VOICES: list[dict[str, Any]] = [
+    {
+        "rank": 1,
+        "id": "gemini_charon_enceladus",
+        "name": "Google Gemini TTS (Charon / Enceladus / Orus / Fenrir / Aoede)",
+        "hindi_quality": "excellent_human_like",
+        "runs_where": "free_tier_cloud_api",
+        "cost_inr": 0,
+        "status": "active_primary_in_caif",
+        "best_for": "Horror/story narrator (Charon), breathy whispers/ghosts (Enceladus), grounded male (Orus), panic/chase (Fenrir), eerie child/female (Aoede).",
+        "tips": "Use ellipses (...), short sentences, and <short pause> cues for natural human breathing & dread.",
+    },
+    {
+        "rank": 2,
+        "id": "ai4bharat_indicf5",
+        "name": "AI4Bharat IndicF5",
+        "repo": "https://github.com/ai4bharat/IndicF5",
+        "hindi_quality": "near_human_zero_shot_clone",
+        "runs_where": "free_cloud_gpu",
+        "cost_inr": 0,
+        "status": "recommended_cloud_upgrade",
+        "best_for": "11+ Indian languages incl. Hindi (1,400+ hrs Rasa & IndicVoices-R training) with zero-shot reference cloning.",
+    },
+    {
+        "rank": 3,
+        "id": "ai4bharat_indic_parler",
+        "name": "AI4Bharat Indic Parler-TTS",
+        "repo": "https://huggingface.co/ai4bharat/indic-parler-tts",
+        "hindi_quality": "high_prompt_controlled",
+        "runs_where": "free_cloud_gpu",
+        "cost_inr": 0,
+        "status": "recommended_cloud_upgrade",
+        "best_for": "20+ Indian languages; control age, emotion, pace, and acoustic texture via text description.",
+    },
+    {
+        "rank": 4,
+        "id": "kokoro_82m",
+        "name": "Kokoro-82M",
+        "repo": "https://github.com/hexgrad/kokoro",
+        "hindi_quality": "good_fast_cpu",
+        "runs_where": "local_cpu_lightweight",
+        "cost_inr": 0,
+        "status": "optional_local_upgrade",
+        "best_for": "Tiny 82M-param model; faster & more natural than Piper for quick local CPU drafts.",
+    },
+    {
+        "rank": 5,
+        "id": "cosyvoice_2",
+        "name": "CosyVoice 2 (FunAudioLLM)",
+        "repo": "https://github.com/QwenAudio/CosyVoice",
+        "hindi_quality": "very_high_multilingual",
+        "runs_where": "free_cloud_gpu",
+        "cost_inr": 0,
+        "status": "catalog_only",
+        "best_for": "Low-latency streaming multilingual narration & cross-lingual voice consistency.",
+    },
+    {
+        "rank": 6,
+        "id": "piper_onnx_hindi",
+        "name": "Piper ONNX Hindi (rohan / priyamvada)",
+        "hindi_quality": "usable_offline_fallback_flatter",
+        "runs_where": "local_cpu_installed",
+        "cost_inr": 0,
+        "status": "active_offline_fallback",
+        "best_for": "100% offline zero-quota safety net when Gemini free daily cap hits HTTP 429.",
+    },
+]

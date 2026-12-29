@@ -2040,6 +2040,12 @@ async def import_native_clips_endpoint(
     }
 
 
+@router.get("/audio/trending-voices")
+def get_trending_narration_voices():
+    from app.services.audio_engine import TRENDING_NARRATION_VOICES
+    return {"ok": True, "zero_budget_enforced": True, "voices": TRENDING_NARRATION_VOICES}
+
+
 @router.post("/audio/mix-four-bus")
 def mix_four_bus_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
     from app.services.production_script import check_audio_quality
