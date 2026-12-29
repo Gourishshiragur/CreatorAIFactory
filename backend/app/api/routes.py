@@ -263,6 +263,12 @@ class Render3DIn(BaseModel):
 class ApprovePublishIn(BaseModel):
     privacy_status: str = "private"
     approve: bool = True
+    reason: str = ""
+    reopen: bool = False
+
+
+class RejectPublishIn(BaseModel):
+    reason: str = ""
 
 
 class WorkspacePatchIn(BaseModel):
@@ -2875,6 +2881,12 @@ def list_publishing(db: Session = Depends(get_db)):
             "file_exists": file_ok,
         }
 
+    def _rec_rejection_info(r: PublishingRecord) -> dict[str, str]:
+        rej = (r.platform_response or {}).get("rejection") if isinstance(r.platform_response, dict) else None
+        if isinstance(rej, dict):
+            return {"rejection_reason": str(rej.get("reason") or ""), "rejected_at": str(rej.get("rejected_at") or "")}
+        return {"rejection_reason": "", "rejected_at": ""}
+
     archived_video_count = sum(1 for a in assets if a.asset_type == "video" and a.asset_role == "archived")
     return {
         "accounts": [
@@ -2900,6 +2912,7 @@ def list_publishing(db: Session = Depends(get_db)):
                 "has_export_pack": bool(r.export_pack_path and Path(r.export_pack_path).exists()),
                 "error_message": r.error_message,
                 "published_at": r.published_at.isoformat() if r.published_at else "",
+                **_rec_rejection_info(r),
                 **_rec_video_info(r),
             }
             for r in recs
@@ -2957,18 +2970,119 @@ def youtube_callback(code: str, db: Session = Depends(get_db)):
     return RedirectResponse(url="http://localhost:5173/?tab=publishing&connected=youtube")
 
 
+def _apply_publish_rejection(db: Session, ws_id: str, rec: PublishingRecord, reason: str) -> dict[str, Any]:
+    if rec.publish_status == "published":
+        raise HTTPException(status_code=409, detail="Already published videos cannot be rejected in the queue.")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    clean_reason = (reason or "").strip()[:500]
+    prev_approval = rec.approval_status
+    prev_publish = rec.publish_status
+    rec.approval_status = "rejected"
+    rec.publish_status = "rejected"
+    rec.error_message = f"Rejected: {clean_reason}" if clean_reason else "Rejected by owner review."
+    meta = dict(rec.platform_response) if isinstance(rec.platform_response, dict) else {}
+    meta["rejection"] = {
+        "reason": clean_reason,
+        "rejected_at": now_iso,
+        "previous_approval_status": prev_approval,
+        "previous_publish_status": prev_publish,
+    }
+    rec.platform_response = meta
+    db.commit()
+    db.refresh(rec)
+    _audit(
+        db,
+        ws_id,
+        "publish_rejected",
+        "publishing_record",
+        rec.id,
+        {"reason": clean_reason, "rejected_at": now_iso, "previous_approval_status": prev_approval, "previous_publish_status": prev_publish},
+    )
+    return {
+        "ok": True,
+        "record_id": rec.id,
+        "approval_status": rec.approval_status,
+        "publish_status": rec.publish_status,
+        "rejection_reason": clean_reason,
+        "rejected_at": now_iso,
+    }
+
+
 @router.post("/publishing/{record_id}/approve")
 def approve_publish(record_id: str, body: ApprovePublishIn, db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
     rec = db.query(PublishingRecord).filter(PublishingRecord.id == record_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Publishing record not found")
-    rec.approval_status = "approved" if body.approve else "rejected"
+    if not body.approve:
+        return _apply_publish_rejection(db, ws.id, rec, body.reason)
+    if rec.approval_status == "rejected" and not body.reopen:
+        raise HTTPException(
+            status_code=409,
+            detail="Rejected videos cannot be approved directly. Explicitly reopen the item for review first.",
+        )
+    rec.approval_status = "approved"
+    if rec.publish_status == "rejected":
+        rec.publish_status = "staged"
+    if (rec.error_message or "").startswith("Rejected"):
+        rec.error_message = ""
     if body.privacy_status in ("private", "unlisted", "public"):
         rec.privacy_status = body.privacy_status
     db.commit()
-    _audit(db, ws.id, "publish_approval", "publishing_record", rec.id, {"approved": body.approve, "privacy": rec.privacy_status})
-    return {"ok": True, "approval_status": rec.approval_status, "privacy_status": rec.privacy_status}
+    db.refresh(rec)
+    _audit(db, ws.id, "publish_approval", "publishing_record", rec.id, {"approved": True, "privacy": rec.privacy_status, "reopened": body.reopen})
+    return {
+        "ok": True,
+        "record_id": rec.id,
+        "approval_status": rec.approval_status,
+        "publish_status": rec.publish_status,
+        "privacy_status": rec.privacy_status,
+    }
+
+
+@router.post("/publishing/{record_id}/reject")
+def reject_publish(record_id: str, body: RejectPublishIn | None = None, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    rec = db.query(PublishingRecord).filter(PublishingRecord.id == record_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Publishing record not found")
+    return _apply_publish_rejection(db, ws.id, rec, body.reason if body else "")
+
+
+@router.post("/publishing/{record_id}/reopen")
+def reopen_publish(record_id: str, db: Session = Depends(get_db)):
+    _, ws = _default_workspace(db)
+    rec = db.query(PublishingRecord).filter(PublishingRecord.id == record_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Publishing record not found")
+    if rec.publish_status == "published":
+        raise HTTPException(status_code=409, detail="Already published videos cannot be reopened.")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    prev_approval = rec.approval_status
+    prev_publish = rec.publish_status
+    rec.approval_status = "pending_approval"
+    rec.publish_status = "export_pack_ready" if (rec.platform == "instagram" and rec.export_pack_path) else "staged"
+    if (rec.error_message or "").startswith("Rejected"):
+        rec.error_message = ""
+    meta = dict(rec.platform_response) if isinstance(rec.platform_response, dict) else {}
+    meta["last_reopened_at"] = now_iso
+    rec.platform_response = meta
+    db.commit()
+    db.refresh(rec)
+    _audit(
+        db,
+        ws.id,
+        "publish_reopened",
+        "publishing_record",
+        rec.id,
+        {"reopened_at": now_iso, "previous_approval_status": prev_approval, "previous_publish_status": prev_publish},
+    )
+    return {
+        "ok": True,
+        "record_id": rec.id,
+        "approval_status": rec.approval_status,
+        "publish_status": rec.publish_status,
+    }
 
 
 @router.post("/publishing/{record_id}/upload-youtube")
@@ -2977,6 +3091,16 @@ def trigger_youtube_upload(record_id: str, db: Session = Depends(get_db)):
     rec = db.query(PublishingRecord).filter(PublishingRecord.id == record_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Record not found")
+    if rec.publish_status == "rejected" or rec.approval_status == "rejected":
+        raise HTTPException(
+            status_code=409,
+            detail="Rejected videos cannot enter the upload workflow. Explicitly reopen and approve first.",
+        )
+    if rec.approval_status != "approved":
+        raise HTTPException(
+            status_code=409,
+            detail="Owner approval is required before uploading to YouTube.",
+        )
     proj = db.query(ContentProject).filter(ContentProject.id == rec.project_id).first()
     v_asset = db.query(MediaAsset).filter(MediaAsset.id == proj.final_video_asset_id).first() if proj and proj.final_video_asset_id else None
     if not v_asset:
@@ -3734,6 +3858,46 @@ def system_online_status(db: Session = Depends(get_db)):
 def run_daily_research_job(db: Session = Depends(get_db)):
     _, ws = _default_workspace(db)
     job = enqueue_job(db, ws.id, job_type="trend_discovery", priority=4, payload={"query": "data engineering OR artificial intelligence OR horror animation OR kids songs"})
+    return {"ok": True, "job": _serialize_job(job)}
+
+
+@router.post("/trends/shorts-research")
+def run_youtube_shorts_research_endpoint(body: dict[str, Any] | None = None, db: Session = Depends(get_db)):
+    """Execute live zero-cost YouTube Shorts research across 8 categories & persist to ContentIdea."""
+    _, ws = _default_workspace(db)
+    per_ch = max(2, min(10, int((body or {}).get("per_channel") or 5)))
+    return TrendDiscoveryService().run_youtube_shorts_research_cycle(db, ws.id, per_channel=per_ch)
+
+
+@router.get("/trends/shorts-latest")
+def get_latest_youtube_shorts_report(db: Session = Depends(get_db)):
+    """Return persisted latest YouTube Shorts research report (survives restarts) + live DB counts."""
+    import json
+    svc = TrendDiscoveryService()
+    p = svc._latest_report_path()
+    report = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+    _, ws = _default_workspace(db)
+    db_shorts_ideas = db.query(ContentIdea).filter(
+        ContentIdea.workspace_id == ws.id,
+        ContentIdea.source.like("youtube_shorts_rss:%") | ContentIdea.source.like("caif_yt_shorts_concept"),
+    ).count()
+    sched_jobs = db.query(ProductionJob).filter(ProductionJob.job_type == "youtube_shorts_trend_research").order_by(ProductionJob.created_at.desc()).limit(5).all()
+    return {
+        "ok": True,
+        "has_report": report is not None,
+        "db_persisted_rows": db_shorts_ideas,
+        "scheduled_jobs": [_serialize_job(j) for j in sched_jobs],
+        "report": report,
+    }
+
+
+@router.post("/trends/shorts-schedule-daily")
+def schedule_daily_youtube_shorts_endpoint(db: Session = Depends(get_db)):
+    from app.services.scheduler import ensure_daily_youtube_shorts_job
+    _, ws = _default_workspace(db)
+    job = ensure_daily_youtube_shorts_job(db, ws.id)
+    if not job:
+        raise HTTPException(status_code=400, detail="Could not schedule daily YouTube Shorts research job.")
     return {"ok": True, "job": _serialize_job(job)}
 
 

@@ -167,6 +167,8 @@ export const api = {
   publishing: () => req<any>('/publishing'),
   youtubeAuthUrl: () => req<any>('/publishing/youtube/auth-url'),
   approvePublish: (id: string, body: any) => req<any>(`/publishing/${id}/approve`, { method: 'POST', body: JSON.stringify(body) }),
+  rejectPublish: (id: string, reason = '') => req<any>(`/publishing/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  reopenPublish: (id: string) => req<any>(`/publishing/${id}/reopen`, { method: 'POST' }),
   uploadYouTube: (id: string) => req<any>(`/publishing/${id}/upload-youtube`, { method: 'POST' }),
   stageYouTube: (projectId: string) => req<any>(`/publishing/projects/${projectId}/stage-youtube`, { method: 'POST' }),
   stageInstagram: (projectId: string) => req<any>(`/publishing/projects/${projectId}/stage-instagram`, { method: 'POST' }),
@@ -198,6 +200,9 @@ export const api = {
   verifyVocal: (songId: string, audioPath: string) => req<any>(`/songs/${songId}/verify-vocal`, { method: 'POST', body: JSON.stringify({ audio_path: audioPath }) }),
   systemStatus: () => req<any>('/system/status'),
   runDailyTrends: () => req<any>('/trends/run-daily', { method: 'POST' }),
+  runShortsResearch: (perChannel = 5) => req<any>('/trends/shorts-research', { method: 'POST', body: JSON.stringify({ per_channel: perChannel }) }),
+  latestShortsResearch: () => req<any>('/trends/shorts-latest'),
+  scheduleDailyShortsResearch: () => req<any>('/trends/shorts-schedule-daily', { method: 'POST' }),
 
   musicIntel: () => req<any>('/music-intelligence'),
   scanMusicIntel: (body: any) => req<any>('/music-intelligence/scan', { method: 'POST', body: JSON.stringify(body) }),

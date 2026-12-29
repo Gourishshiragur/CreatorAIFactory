@@ -229,6 +229,8 @@ class PublishingService:
         latest_qa = db.query(QualityReport).filter(QualityReport.project_id == record.project_id).order_by(QualityReport.created_at.desc()).first()
         if latest_qa and not latest_qa.passed:
             return {"ok": False, "error": f"Blocked by QA gate: latest quality score {latest_qa.overall_score} failed ({'; '.join(latest_qa.defects[:2])})."}
+        if record.publish_status == "rejected" or record.approval_status == "rejected":
+            return {"ok": False, "error": "Rejected videos cannot be uploaded to YouTube."}
         if record.approval_status != "approved":
             return {"ok": False, "error": "Owner approval is required before uploading to YouTube."}
         if not account or account.status != "connected" or not account.encrypted_access_token:

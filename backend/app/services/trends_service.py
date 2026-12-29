@@ -276,3 +276,384 @@ class TrendDiscoveryService:
         if any(k in t for k in ("kids", "rhyme", "cartoon", "nursery")):
             return "kids_animated_stories"
         return "trending_subjects"
+
+    # ==========================================================================
+    # AUTONOMOUS YOUTUBE SHORTS TREND RESEARCH AGENT (₹0, zero-key public RSS + optional YT v3)
+    # ==========================================================================
+
+    YOUTUBE_SHORTS_FEEDS: list[tuple[str, str, str]] = [
+        ("horror", "MrBallen", "UCtPrkXdtCM5DACLufB9jbsA"),
+        ("animation", "Alan Becker", "UCbKWv2x9t6u8yZoB3KcPtnw"),
+        ("kids", "Cocomelon", "UCbCmjCuTUZos6Inko4u57UQ"),
+        ("music", "Lofi Girl", "UCSJ4gkVC6NrvII8umztf0Ow"),
+        ("technology", "MKBHD", "UCBJycsmduvYEL83R_U4JriQ"),
+        ("technology", "Fireship", "UCsBjURrPoezykLs9EqgamOA"),
+        ("history", "Kings and Generals", "UCMmaBzfCCwZ2KqaBJjkj0fw"),
+        ("history", "OverSimplified", "UCNIuvl7V8zACPpTmmNIqP2A"),
+        ("education", "Veritasium", "UCHnyfMqiRRG1u-2MsSQLbXA"),
+        ("education", "Kurzgesagt", "UCsXVk37bltHxD1rDPwtNM8Q"),
+        ("general_viral", "MrBeast", "UCX6OQ3DkcsbYNE6H8uQQuVA"),
+    ]
+
+    CATEGORY_CREATIVE_PATTERNS: dict[str, dict[str, str]] = {
+        "horror": {
+            "hook": "Cold-open unsettling sound + eerie question within 0–2s",
+            "structure": "Setup -> creeping anomaly -> reveal -> chilling last line",
+            "pacing": "Slow suspenseful 3–5s holds broken by sharp twist cuts",
+            "visual_style": "High-contrast moonlight shadows, wet reflections, fog",
+            "sound_pattern": "Low sub drone -> hushed narration -> silence drop -> impact",
+        },
+        "animation": {
+            "hook": "Immediate visual gag or kinetic action in frame 1",
+            "structure": "Premise -> escalating conflict -> clever payoff",
+            "pacing": "Snappy 1.5–3s beats synced tightly to motion SFX",
+            "visual_style": "Crisp silhouette readability, expressive squash/stretch",
+            "sound_pattern": "Punchy foley SFX + dynamic rhythmic underscore",
+        },
+        "kids": {
+            "hook": "Bright smiling character greeting + bouncy melody chord",
+            "structure": "Repeat-friendly chorus -> simple visual learning cue -> cheer",
+            "pacing": "Steady cheerful 2–4s visual loops for easy retention",
+            "visual_style": "Clean saturated primaries, soft lighting, expressive faces",
+            "sound_pattern": "Upbeat melodic rhythm (requires genuine singing for songs)",
+        },
+        "music": {
+            "hook": "Memorable atmospheric chord or viral quote hook in 0–2s",
+            "structure": "Mood loop -> subtle progression -> seamless replay tail",
+            "pacing": "Gentle rhythmic visual loops matching BPM",
+            "visual_style": "Cozy high-mood lighting, subtle ambient particles",
+            "sound_pattern": "Warm stereo bed with crisp dynamic headroom",
+        },
+        "technology": {
+            "hook": "Bold claim or surprising benchmark number in sentence 1",
+            "structure": "Hook -> problem -> real demo/fact -> takeaway",
+            "pacing": "Fast 2–3s visual switches with crisp captions",
+            "visual_style": "Clean studio lighting, high-contrast UI/code diagrams",
+            "sound_pattern": "Crisp voiceover over subtle modern pulse bed",
+        },
+        "history": {
+            "hook": "Counter-intuitive historical 'what happened when...' line",
+            "structure": "Context -> decisive turning point -> lasting consequence",
+            "pacing": "Map/timeline zooms every 3–4s holding visual curiosity",
+            "visual_style": "Warm archival grading, animated map arrows, bold dates",
+            "sound_pattern": "Authoritative baritone + subtle orchestral tension",
+        },
+        "education": {
+            "hook": "Mind-bending everyday 'why does X happen?' question",
+            "structure": "Curiosity hook -> visual analogy -> exact mechanism -> twist",
+            "pacing": "Clear 3–4s animated concept steps",
+            "visual_style": "Bright clean explanatory diagrams + expressive narrator",
+            "sound_pattern": "Warm conversational pacing + subtle chime cues",
+        },
+        "general_viral": {
+            "hook": "High-stakes challenge or instant visual curiosity gap",
+            "structure": "Stakes -> escalating rounds -> payoff/reaction",
+            "pacing": "Rapid 1–2.5s jump cuts eliminating dead air",
+            "visual_style": "Bright clear framing, legible bold focal object",
+            "sound_pattern": "Punchy risers, impact hits, energetic voice projection",
+        },
+    }
+
+    UNAVAILABLE_PUBLIC_METRICS = [
+        "shorts_feed_impressions",
+        "swipe_away_rate",
+        "avg_view_duration_pct",
+        "exact_replay_count",
+        "audio_track_usage_count",
+        "private_retention_curve",
+        "like_count (unavailable in RSS; requires YOUTUBE_API_KEY)",
+        "comment_count (unavailable in RSS; requires YOUTUBE_API_KEY)",
+        "exact_duration_sec (unavailable in RSS; requires YOUTUBE_API_KEY)",
+    ]
+
+    def _history_path(self):
+        from pathlib import Path
+        p = Path(self.cfg.storage_dir) / "youtube_shorts_history.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def _load_shorts_history(self) -> dict[str, list[dict[str, Any]]]:
+        import json
+        p = self._history_path()
+        if not p.is_file():
+            return {}
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def _save_shorts_history(self, data: dict[str, list[dict[str, Any]]]) -> None:
+        import json
+        self._history_path().write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def _latest_report_path(self):
+        from pathlib import Path
+        p = Path(self.cfg.storage_dir) / "latest_youtube_shorts_report.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def fetch_youtube_shorts_public_research(
+        self,
+        db: Session | None = None,
+        per_channel: int = 5,
+    ) -> dict[str, Any]:
+        """Query official public YouTube Atom/RSS feeds across 8 categories (zero key, zero scraping, ₹0)."""
+        import feedparser
+
+        now = datetime.now(timezone.utc)
+        history = self._load_shorts_history()
+        candidates: list[dict[str, Any]] = []
+        feed_errors: list[str] = []
+        feeds_ok = 0
+
+        with httpx.Client(timeout=10.0, headers={"User-Agent": "CreatorAIFactory/2.0"}) as client:
+            for cat, ch_name, ch_id in self.YOUTUBE_SHORTS_FEEDS:
+                feed_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={ch_id}"
+                try:
+                    r = client.get(feed_url)
+                    if r.status_code != 200:
+                        feed_errors.append(f"{ch_name}: HTTP {r.status_code}")
+                        continue
+                    parsed = feedparser.parse(r.text)
+                    entries = list(parsed.entries or [])
+                    if not entries:
+                        feed_errors.append(f"{ch_name}: empty feed")
+                        continue
+                    feeds_ok += 1
+                    # Prefer Shorts entries first, then newest uploads up to per_channel
+                    shorts_first = sorted(
+                        entries,
+                        key=lambda e: (0 if "/shorts/" in str(getattr(e, "link", "")) or "#short" in str(getattr(e, "title", "")).lower() else 1),
+                    )
+                    for e in shorts_first[:per_channel]:
+                        vid_id = str(getattr(e, "yt_videoid", "") or "")
+                        link = str(getattr(e, "link", "") or "")
+                        title = str(getattr(e, "title", "") or "").strip()[:220]
+                        desc = str(getattr(e, "summary", "") or "").strip()[:300]
+                        pub_raw = str(getattr(e, "published", "") or "")
+                        try:
+                            views = int((e.get("media_statistics") or {}).get("views") or 0)
+                        except Exception:
+                            views = 0
+                        try:
+                            pub_dt = datetime.fromisoformat(pub_raw.replace("Z", "+00:00"))
+                            age_hours = max(0.5, (now - pub_dt).total_seconds() / 3600.0)
+                        except Exception:
+                            age_hours = 24.0 * 30.0
+                        age_days = round(age_hours / 24.0, 2)
+                        is_short = "/shorts/" in link.lower() or "#short" in title.lower() or "#short" in desc.lower()
+
+                        # Historical velocity calculation vs honest age-adjusted estimate
+                        obs_list = history.get(vid_id, []) if vid_id else []
+                        measured_vph: float | None = None
+                        metric_basis = "estimated_from_publish_age"
+                        if obs_list:
+                            prev = obs_list[-1]
+                            try:
+                                prev_dt = datetime.fromisoformat(prev["observed_at"])
+                                dt_h = (now - prev_dt).total_seconds() / 3600.0
+                                if dt_h >= 0.05:
+                                    measured_vph = round(max(0.0, (views - int(prev.get("views") or 0)) / dt_h), 1)
+                                    metric_basis = "measured_historical_delta"
+                            except Exception:
+                                pass
+                        age_vph = round(views / max(age_hours, 1.0), 1)
+                        effective_vph = measured_vph if measured_vph is not None else age_vph
+
+                        # Separate genuinely emerging trends from old high-lifetime videos!
+                        if age_days <= 14.0 or (measured_vph is not None and measured_vph >= 500.0):
+                            trend_bucket = "emerging"
+                        else:
+                            trend_bucket = "established_high_lifetime"
+
+                        if vid_id:
+                            obs_list.append({"observed_at": now.isoformat(), "views": views})
+                            history[vid_id] = obs_list[-20:]
+
+                        patterns = self.CATEGORY_CREATIVE_PATTERNS.get(cat, self.CATEGORY_CREATIVE_PATTERNS["general_viral"])
+                        momentum_score = round(min(99.0, 40.0 + (32.0 if trend_bucket == "emerging" else 8.0) + min(27.0, (effective_vph / 2500.0) * 10.0)), 1)
+                        candidates.append({
+                            "video_id": vid_id,
+                            "title": title,
+                            "description_snippet": desc,
+                            "channel": ch_name,
+                            "category": cat,
+                            "format": "youtube_short" if is_short else "youtube_video",
+                            "is_short": is_short,
+                            "source": "youtube_public_rss",
+                            "source_url": link,
+                            "published_at": pub_raw,
+                            "age_days": age_days,
+                            "views": views,
+                            "views_per_hour": effective_vph,
+                            "measured_delta_vph": measured_vph,
+                            "metric_basis": metric_basis,
+                            "trend_bucket": trend_bucket,
+                            "momentum_score": momentum_score,
+                            "confidence": "high" if metric_basis == "measured_historical_delta" else "medium",
+                            "patterns": patterns,
+                            "observed_at": now.isoformat(),
+                        })
+                except Exception as exc:
+                    feed_errors.append(f"{ch_name}: {str(exc)[:100]}")
+
+        self._save_shorts_history(history)
+        candidates.sort(key=lambda x: (0 if x["trend_bucket"] == "emerging" else 1, -x["momentum_score"]))
+
+        # Optional official YouTube Data API v3 boost when key configured (zero error if absent)
+        yt_v3_added = 0
+        if self.cfg.youtube_api_key:
+            v3 = self.fetch_youtube_most_popular(db=db, limit=10)
+            if v3.get("ok"):
+                yt_v3_added = len(v3.get("items") or [])
+
+        return {
+            "ok": feeds_ok > 0,
+            "checked_at": now.isoformat(),
+            "feeds_succeeded": feeds_ok,
+            "feeds_total": len(self.YOUTUBE_SHORTS_FEEDS),
+            "yt_data_v3_bonus_count": yt_v3_added,
+            "feed_errors": feed_errors,
+            "candidates_total": len(candidates),
+            "shorts_count": sum(1 for c in candidates if c["is_short"]),
+            "emerging_count": sum(1 for c in candidates if c["trend_bucket"] == "emerging"),
+            "established_old_count": sum(1 for c in candidates if c["trend_bucket"] == "established_high_lifetime"),
+            "unavailable_metrics": self.UNAVAILABLE_PUBLIC_METRICS,
+            "candidates": candidates,
+        }
+
+    def generate_original_concepts(self, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Produce 5 original, non-copied, ranked video concepts inspired by emerging patterns."""
+        emerging = [c for c in candidates if c["trend_bucket"] == "emerging"]
+        by_cat: dict[str, list[dict[str, Any]]] = {}
+        for c in emerging or candidates:
+            by_cat.setdefault(c["category"], []).append(c)
+
+        templates = [
+            ("horror", "02:17 AM: The Signal That Never Stopped", "Original Hindi supernatural Short inspired by tight-mystery hook pacing — zero copied script."),
+            ("history", "60 Seconds: The Forgotten Indian Map Trick", "Original fast-paced historical curiosity Short using animated timeline zooms."),
+            ("technology", "Why Your Pipeline Breaks at 3 AM (Data Skew in 45s)", "Original tech/data-engineering Short turning production incidents into crisp visual hooks."),
+            ("education", "How One Tiny Bug Grounded an Entire Fleet", "Original explainer Short built around a mind-bending everyday engineering question."),
+            ("animation", "The Little Shadow Who Forgot His Rhythm", "Original expressive 2D/3D character Short synced tightly to original rhythmic SFX."),
+        ]
+        concepts: list[dict[str, Any]] = []
+        for cat, title, rationale in templates:
+            refs = by_cat.get(cat, [])
+            avg_mom = round(sum(r["momentum_score"] for r in refs) / max(len(refs), 1), 1) if refs else 68.0
+            comp = 56.0 if cat in ("technology", "history", "education") else 72.0
+            aud_int = 88.0 if cat in ("horror", "animation") else 82.0
+            feas = 90.0 if cat in ("technology", "education", "history", "horror") else 78.0
+            orig = 92.0
+            total = round(avg_mom * 0.25 + (100.0 - comp) * 0.15 + aud_int * 0.20 + feas * 0.20 + orig * 0.20, 1)
+            pat = self.CATEGORY_CREATIVE_PATTERNS.get(cat, {})
+            concepts.append({
+                "title": title,
+                "category": cat,
+                "original_concept": True,
+                "rationale": rationale,
+                "source_url": refs[0]["source_url"] if refs else "",
+                "inspired_by_channel": refs[0]["channel"] if refs else "",
+                "creative_patterns": pat,
+                "score": total,
+                "ranking_breakdown": {
+                    "trend_momentum": avg_mom,
+                    "competition_difficulty": comp,
+                    "audience_interest": aud_int,
+                    "production_feasibility": feas,
+                    "originality": orig,
+                },
+                "confidence": "medium",
+            })
+        concepts.sort(key=lambda x: -x["score"])
+        return concepts
+
+    def run_youtube_shorts_research_cycle(
+        self,
+        db: Session,
+        workspace_id: str,
+        per_channel: int = 5,
+    ) -> dict[str, Any]:
+        """Full autonomous cycle: discover -> separate emerging vs old -> generate 5 original concepts -> persist to DB."""
+        import json
+        from app.catalog import route_category_to_channel
+
+        research = self.fetch_youtube_shorts_public_research(db=db, per_channel=per_channel)
+        cands = research.get("candidates", [])
+        concepts = self.generate_original_concepts(cands) if cands else []
+        saved_ideas = 0
+
+        # Persist top emerging candidates + all 5 original concepts into existing `ContentIdea` table!
+        to_persist: list[dict[str, Any]] = []
+        for c in concepts:
+            to_persist.append({
+                "title": c["title"],
+                "category": c["category"],
+                "source": "caif_yt_shorts_concept",
+                "source_url": c["source_url"],
+                "rationale": c["rationale"],
+                "score": c["score"],
+                "breakdown": {**c["ranking_breakdown"], "original_concept": True, "creative_patterns": c["creative_patterns"], "confidence": c["confidence"]},
+            })
+        for cand in cands[:24]:
+            to_persist.append({
+                "title": cand["title"],
+                "category": cand["category"],
+                "source": f"youtube_shorts_rss:{cand['channel']}",
+                "source_url": cand["source_url"],
+                "rationale": f"{cand['trend_bucket']} · {cand['views']:,} views · {cand['views_per_hour']:,.0f} vph ({cand['metric_basis']})",
+                "score": cand["momentum_score"],
+                "breakdown": {
+                    "views": cand["views"],
+                    "age_days": cand["age_days"],
+                    "views_per_hour": cand["views_per_hour"],
+                    "metric_basis": cand["metric_basis"],
+                    "trend_bucket": cand["trend_bucket"],
+                    "is_short": cand["is_short"],
+                    "confidence": cand["confidence"],
+                },
+            })
+
+        for item in to_persist:
+            exists = db.query(ContentIdea).filter(ContentIdea.workspace_id == workspace_id, ContentIdea.title == item["title"]).first()
+            if exists:
+                exists.opportunity_score = item["score"]
+                exists.score_breakdown = item["breakdown"]
+                exists.rationale = item["rationale"]
+                continue
+            ch_key = route_category_to_channel(item["category"])
+            db.add(
+                ContentIdea(
+                    workspace_id=workspace_id,
+                    title=item["title"],
+                    category=item["category"],
+                    channel_key=ch_key,
+                    language="hi" if item["category"] == "horror" else "en",
+                    source=item["source"],
+                    source_url=item["source_url"],
+                    rationale=item["rationale"],
+                    opportunity_score=item["score"],
+                    score_breakdown=item["breakdown"],
+                    is_real_data=True,
+                    status="recommended",
+                )
+            )
+            saved_ideas += 1
+        db.commit()
+
+        full_report = {
+            "ok": research["ok"],
+            "checked_at": research["checked_at"],
+            "feeds_succeeded": research["feeds_succeeded"],
+            "feeds_total": research["feeds_total"],
+            "candidates_total": research["candidates_total"],
+            "shorts_count": research["shorts_count"],
+            "emerging_count": research["emerging_count"],
+            "established_old_count": research["established_old_count"],
+            "saved_new_db_rows": saved_ideas,
+            "unavailable_metrics": research["unavailable_metrics"],
+            "feed_errors": research["feed_errors"],
+            "original_concepts_top5": concepts,
+            "candidates_sample": (research.get("candidates") or [])[:30],
+        }
+        self._latest_report_path().write_text(json.dumps(full_report, indent=2, ensure_ascii=False), encoding="utf-8")
+        return full_report

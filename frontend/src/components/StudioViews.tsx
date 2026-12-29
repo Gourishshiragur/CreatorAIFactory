@@ -7,8 +7,10 @@ import {
   Play,
   RefreshCw,
   Rocket,
+  RotateCcw,
   ShieldAlert,
   Square,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import { api } from '../api';
@@ -153,6 +155,8 @@ export function OverviewView({ overview, onNavigate, onRefresh }: { overview: Ov
 /* -------------------------------------------------------------------------- */
 export function DiscoveryView({ categories, languages, onPromoted }: { categories: CategoryInfo[]; languages: any[]; onPromoted: () => void }) {
   const [ideas, setIdeas] = useState<any[]>([]);
+  const [shortsData, setShortsData] = useState<any>(null);
+  const [shortsBusy, setShortsBusy] = useState(false);
   const [query, setQuery] = useState('artificial intelligence OR data engineering');
   const [language, setLanguage] = useState('hi');
   const [category, setCategory] = useState('');
@@ -160,10 +164,38 @@ export function DiscoveryView({ categories, languages, onPromoted }: { categorie
   const [msg, setMsg] = useState('');
 
   const load = useCallback(async () => {
-    const res = await api.trends();
+    const [res, sr] = await Promise.all([api.trends(), api.latestShortsResearch().catch(() => null)]);
     setIdeas(res.ideas || []);
+    if (sr) setShortsData(sr);
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  const runShorts = async () => {
+    setShortsBusy(true);
+    setMsg('');
+    try {
+      const out = await api.runShortsResearch(5);
+      setMsg(`YouTube Shorts scan complete: ${out.candidates_total} candidates (${out.shorts_count} Shorts, ${out.emerging_count} emerging, ${out.established_old_count} old lifetime) — ${out.saved_new_db_rows} new DB row(s).`);
+      await load();
+    } catch (e: any) {
+      setMsg(`Error: ${e.message}`);
+    } finally {
+      setShortsBusy(false);
+    }
+  };
+
+  const scheduleDailyShorts = async () => {
+    setShortsBusy(true);
+    try {
+      const out = await api.scheduleDailyShortsResearch();
+      setMsg(`Daily YouTube Shorts research scheduled (${out.job?.status || 'queued'} · id ${String(out.job?.id || '').slice(0, 8)}).`);
+      await load();
+    } catch (e: any) {
+      setMsg(`Error: ${e.message}`);
+    } finally {
+      setShortsBusy(false);
+    }
+  };
 
   const discover = async () => {
     setBusy(true);
@@ -205,11 +237,75 @@ export function DiscoveryView({ categories, languages, onPromoted }: { categorie
             </select>
           </label>
         </div>
-        <div className="row mt">
-          <button className="btn primary" onClick={discover} disabled={busy}>{busy ? 'Querying Live APIs...' : 'Scan Live Trends'}</button>
+        <div className="row mt" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <button className="btn primary" onClick={runShorts} disabled={shortsBusy}>{shortsBusy ? 'Scanning YouTube Shorts...' : 'Scan YouTube Shorts (8 Categories)'}</button>
+          <button className="btn" onClick={scheduleDailyShorts} disabled={shortsBusy}>Schedule Daily Shorts Job</button>
+          <button className="btn" onClick={discover} disabled={busy}>{busy ? 'Querying Live APIs...' : 'Scan Live Trends'}</button>
           {msg && <span className="muted">{msg}</span>}
         </div>
       </div>
+
+      {shortsData?.report && (
+        <div className="card mt" style={{ border: '1px solid rgba(56,189,248,0.32)' }}>
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <h3>YouTube Shorts Trend Radar (₹0 Official Public RSS)</h3>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <span className="badge ok">Feeds: {shortsData.report.feeds_succeeded}/{shortsData.report.feeds_total}</span>
+              <span className="badge info">Candidates: {shortsData.report.candidates_total}</span>
+              <span className="badge ok">Shorts: {shortsData.report.shorts_count}</span>
+              <span className="badge ok">Emerging: {shortsData.report.emerging_count}</span>
+              <span className="badge warn">Old Lifetime: {shortsData.report.established_old_count}</span>
+              <span className="badge info">DB Rows: {shortsData.db_persisted_rows}</span>
+            </div>
+          </div>
+          <div className="muted mt" style={{ fontSize: 11.5 }}>
+            Last run: {shortsData.report.checked_at} · Scheduled jobs: {(shortsData.scheduled_jobs || []).length} · Unavailable public metrics: {(shortsData.report.unavailable_metrics || []).slice(0, 5).join(', ')}
+          </div>
+          <h4 className="mt">Top 5 Original Concepts (Ranked — Never Copied)</h4>
+          <div className="table-wrap mt">
+            <table>
+              <thead><tr><th>Original Concept</th><th>Category</th><th>Momentum / Orig. / Feas.</th><th>Score</th><th>Confidence</th></tr></thead>
+              <tbody>
+                {(shortsData.report.original_concepts_top5 || []).map((c: any) => (
+                  <tr key={c.title}>
+                    <td>
+                      <strong>{c.title}</strong>
+                      <div className="muted" style={{ fontSize: 11.5 }}>{c.rationale}</div>
+                      {c.source_url && <a href={c.source_url} target="_blank" rel="noreferrer" className="muted" style={{ fontSize: 11 }}>Inspired by {c.inspired_by_channel} <ExternalLink size={10} /></a>}
+                    </td>
+                    <td><span className="badge info">{c.category}</span></td>
+                    <td className="muted" style={{ fontSize: 11 }}>M:{c.ranking_breakdown?.trend_momentum} · O:{c.ranking_breakdown?.originality} · F:{c.ranking_breakdown?.production_feasibility}</td>
+                    <td><span className="badge ok">{c.score}/100</span></td>
+                    <td className="muted" style={{ fontSize: 11 }}>{c.confidence}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <h4 className="mt">Actual Discovered YouTube Videos &amp; Shorts ({(shortsData.report.candidates_sample || []).length})</h4>
+          <div className="table-wrap mt">
+            <table>
+              <thead><tr><th>Title / Source</th><th>Cat.</th><th>Bucket</th><th>Views</th><th>Vel. (vph)</th><th>Age (d)</th><th>Basis</th></tr></thead>
+              <tbody>
+                {(shortsData.report.candidates_sample || []).map((v: any) => (
+                  <tr key={v.video_id || v.title}>
+                    <td>
+                      <a href={v.source_url} target="_blank" rel="noreferrer"><strong>{v.title}</strong> <ExternalLink size={10} /></a>
+                      <div className="muted" style={{ fontSize: 11 }}>{v.channel} · {v.is_short ? 'Short' : 'Video'} · {v.published_at?.slice(0, 10)}</div>
+                    </td>
+                    <td><span className="badge info">{v.category}</span></td>
+                    <td><span className={`badge ${v.trend_bucket === 'emerging' ? 'ok' : 'warn'}`}>{v.trend_bucket === 'emerging' ? 'EMERGING' : 'OLD'}</span></td>
+                    <td>{Number(v.views || 0).toLocaleString()}</td>
+                    <td>{Number(v.views_per_hour || 0).toLocaleString()}</td>
+                    <td>{v.age_days}</td>
+                    <td className="muted" style={{ fontSize: 10.5 }}>{v.metric_basis === 'measured_historical_delta' ? 'MEASURED' : 'EST/AGE'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="card mt">
         <h3>Scored Content Opportunities ({ideas.length})</h3>
@@ -1246,6 +1342,7 @@ export function PublishingView() {
         staged_record_id: selectedRec.id,
         approval_status: selectedRec.approval_status,
         publish_status: selectedRec.publish_status,
+        rejection_reason: selectedRec.rejection_reason || '',
       }
     : (selectedReady || readyVideos[0] || (recordsWithVideo[0] ? {
         key: `rec:${recordsWithVideo[0].id}`,
@@ -1263,6 +1360,7 @@ export function PublishingView() {
         staged_record_id: recordsWithVideo[0].id,
         approval_status: recordsWithVideo[0].approval_status,
         publish_status: recordsWithVideo[0].publish_status,
+        rejection_reason: recordsWithVideo[0].rejection_reason || '',
       } : null));
 
   const stageYT = async (projectId: string) => {
@@ -1274,6 +1372,47 @@ export function PublishingView() {
       await load();
     } catch (e: any) {
       setErrMsg(e.message || 'Could not stage video for YouTube.');
+    }
+  };
+
+  const approveRecord = async (recordId: string, title: string) => {
+    setErrMsg(''); setMsg('');
+    try {
+      await api.approvePublish(recordId, { privacy_status: 'private', approve: true });
+      setMsg(`Approved "${title}" for Private upload.`);
+      await load();
+    } catch (e: any) {
+      setErrMsg(e.message || 'Could not approve video.');
+    }
+  };
+
+  const rejectRecord = async (recordId: string, title: string) => {
+    setErrMsg(''); setMsg('');
+    const confirmed = window.confirm(
+      `Reject "${title}" from publishing?\n\nThe generated video file will be preserved on disk for review, and it will be blocked from uploading.`
+    );
+    if (!confirmed) return;
+    const rawReason = window.prompt('Optional rejection reason (leave blank to skip, Cancel to abort):', '');
+    if (rawReason === null) return;
+    try {
+      const res = await api.rejectPublish(recordId, rawReason.trim());
+      setMsg(`Rejected "${title}"${res.rejection_reason ? ` — Reason: ${res.rejection_reason}` : ''}. Video file preserved.`);
+      await load();
+    } catch (e: any) {
+      setErrMsg(e.message || 'Could not reject video.');
+    }
+  };
+
+  const reopenRecord = async (recordId: string, title: string) => {
+    setErrMsg(''); setMsg('');
+    const confirmed = window.confirm(`Reopen "${title}" for publishing review?`);
+    if (!confirmed) return;
+    try {
+      await api.reopenPublish(recordId);
+      setMsg(`Reopened "${title}" for review (pending approval).`);
+      await load();
+    } catch (e: any) {
+      setErrMsg(e.message || 'Could not reopen video.');
     }
   };
 
@@ -1348,6 +1487,11 @@ export function PublishingView() {
                     <span className="badge ok">QA {activePreview.qa_score}</span>
                   )}
                 </div>
+                {activePreview.rejection_reason && (activePreview.approval_status === 'rejected' || activePreview.publish_status === 'rejected') && (
+                  <div className="muted mt" style={{ fontSize: 12, color: '#fb7185' }}>
+                    Rejection reason: {activePreview.rejection_reason}
+                  </div>
+                )}
               </div>
 
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -1359,21 +1503,48 @@ export function PublishingView() {
                     Stage for YouTube (Private)
                   </button>
                 )}
-                {activePreview.staged_record_id && activePreview.approval_status !== 'approved' && (
-                  <button
-                    className="btn sm primary"
-                    onClick={() => api.approvePublish(activePreview.staged_record_id, { privacy_status: 'private', approve: true }).then(() => { setMsg('Approved for Private upload.'); return load(); })}
-                  >
-                    <CheckCircle2 size={12} /> Approve Private
-                  </button>
+                {activePreview.staged_record_id && activePreview.publish_status !== 'published' && (activePreview.approval_status === 'rejected' || activePreview.publish_status === 'rejected') && (
+                  <>
+                    <span className="badge danger">rejected</span>
+                    <button
+                      className="btn sm"
+                      onClick={() => reopenRecord(activePreview.staged_record_id, activePreview.title)}
+                    >
+                      <RotateCcw size={12} /> Reopen for Review
+                    </button>
+                  </>
                 )}
-                {activePreview.staged_record_id && activePreview.approval_status === 'approved' && activePreview.publish_status !== 'published' && (
-                  <button
-                    className="btn sm primary"
-                    onClick={() => api.uploadYouTube(activePreview.staged_record_id).then((res) => { if (!res.ok) setErrMsg(res.error); else setMsg('Uploaded privately to YouTube!'); return load(); })}
-                  >
-                    Upload Private to YouTube
-                  </button>
+                {activePreview.staged_record_id && activePreview.publish_status !== 'published' && activePreview.approval_status !== 'approved' && activePreview.approval_status !== 'rejected' && activePreview.publish_status !== 'rejected' && (
+                  <>
+                    <button
+                      className="btn sm primary"
+                      onClick={() => approveRecord(activePreview.staged_record_id, activePreview.title)}
+                    >
+                      <CheckCircle2 size={12} /> Approve Private
+                    </button>
+                    <button
+                      className="btn sm danger"
+                      onClick={() => rejectRecord(activePreview.staged_record_id, activePreview.title)}
+                    >
+                      <XCircle size={12} /> Reject
+                    </button>
+                  </>
+                )}
+                {activePreview.staged_record_id && activePreview.approval_status === 'approved' && activePreview.publish_status !== 'published' && activePreview.publish_status !== 'rejected' && (
+                  <>
+                    <button
+                      className="btn sm primary"
+                      onClick={() => api.uploadYouTube(activePreview.staged_record_id).then((res) => { if (!res.ok) setErrMsg(res.error); else setMsg('Uploaded privately to YouTube!'); return load(); }).catch((e: any) => setErrMsg(e.message || 'Upload failed.'))}
+                    >
+                      Upload Private to YouTube
+                    </button>
+                    <button
+                      className="btn sm danger"
+                      onClick={() => rejectRecord(activePreview.staged_record_id, activePreview.title)}
+                    >
+                      <XCircle size={12} /> Reject
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1438,9 +1609,24 @@ export function PublishingView() {
                     <td><span className="badge info">{r.privacy_status}</span></td>
                     <td><span className={`badge ${statusBadge(r.approval_status)}`}>{r.approval_status}</span></td>
                     <td><span className={`badge ${statusBadge(r.publish_status)}`}>{r.publish_status}</span></td>
-                    <td className="row" style={{ gap: 6 }}>
-                      {r.approval_status !== 'approved' && <button className="btn sm" onClick={() => api.approvePublish(r.id, { privacy_status: 'private', approve: true }).then(load)}><CheckCircle2 size={12} /> Approve Private</button>}
-                      {r.platform === 'youtube' && r.approval_status === 'approved' && r.publish_status !== 'published' && <button className="btn sm primary" onClick={() => api.uploadYouTube(r.id).then((res) => { if (!res.ok) setErrMsg(res.error); load(); })}>Upload</button>}
+                    <td className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      {r.publish_status !== 'published' && (r.approval_status === 'rejected' || r.publish_status === 'rejected') && (
+                        <button className="btn sm" onClick={() => reopenRecord(r.id, r.title)}>
+                          <RotateCcw size={12} /> Reopen for Review
+                        </button>
+                      )}
+                      {r.publish_status !== 'published' && r.approval_status !== 'approved' && r.approval_status !== 'rejected' && r.publish_status !== 'rejected' && (
+                        <>
+                          <button className="btn sm" onClick={() => approveRecord(r.id, r.title)}><CheckCircle2 size={12} /> Approve Private</button>
+                          <button className="btn sm danger" onClick={() => rejectRecord(r.id, r.title)}><XCircle size={12} /> Reject</button>
+                        </>
+                      )}
+                      {r.platform === 'youtube' && r.approval_status === 'approved' && r.publish_status !== 'published' && r.publish_status !== 'rejected' && (
+                        <>
+                          <button className="btn sm primary" onClick={() => api.uploadYouTube(r.id).then((res) => { if (!res.ok) setErrMsg(res.error); else setMsg('Uploaded privately to YouTube!'); load(); }).catch((e: any) => setErrMsg(e.message || 'Upload failed.'))}>Upload</button>
+                          <button className="btn sm danger" onClick={() => rejectRecord(r.id, r.title)}><XCircle size={12} /> Reject</button>
+                        </>
+                      )}
                       {r.has_export_pack && <a className="btn sm" href={`/api/publishing/${r.id}/download-pack`}><Download size={12} /> Export ZIP</a>}
                     </td>
                   </tr>
