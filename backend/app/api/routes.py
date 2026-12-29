@@ -2374,6 +2374,32 @@ def worker_complete_job_endpoint(job_id: str, body: dict[str, Any], db: Session 
     return res
 
 
+@router.get("/film-studio/antigravity-status")
+def film_studio_antigravity_status():
+    from app.services.autonomous_film_director import check_antigravity_independence
+    return {"ok": True, **check_antigravity_independence()}
+
+
+@router.post("/film-studio/direct")
+def film_studio_direct_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
+    """1-sentence autonomous film direction: request -> research -> bible -> shot plan -> honest compute queue."""
+    from app.services.autonomous_film_director import run_autonomous_film_director
+    prompt = str(body.get("prompt") or body.get("topic") or "").strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="prompt is required.")
+    res = run_autonomous_film_director(
+        db=db,
+        prompt=prompt,
+        title=str(body.get("title") or ""),
+        project_id=str(body.get("project_id") or "") or None,
+        enable_network_research=bool(body.get("enable_network_research", True)),
+        allow_local_fallback=bool(body.get("allow_local_fallback", False)),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Film direction failed."))
+    return res
+
+
 @router.post("/audio/mix-four-bus")
 def mix_four_bus_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
     from app.services.production_script import check_audio_quality

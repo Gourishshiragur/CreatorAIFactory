@@ -140,6 +140,26 @@ export function UnifiedStoryWorkspace({
   const [autoBusy, setAutoBusy] = useState(false);
   const [inAppBusy, setInAppBusy] = useState(false);
   const [inAppResult, setInAppResult] = useState<any>(null);
+  const [filmPrompt, setFilmPrompt] = useState('');
+  const [filmBusy, setFilmBusy] = useState(false);
+  const [filmResult, setFilmResult] = useState<any>(null);
+
+  const runFilmDirector = async () => {
+    const p = filmPrompt.trim() || brief.trim() || title.trim();
+    if (!p) { setErr('Describe the film you want in one plain sentence.'); return; }
+    setFilmBusy(true); setErr(''); setNotice('');
+    try {
+      const res = await api.directFilm({ prompt: p, title: title.trim(), enable_network_research: true, allow_local_fallback: false });
+      setFilmResult(res);
+      setLastProjectId(res.project_id);
+      onProjectChange();
+      setNotice(`Film Director completed planning: ${res.shot_count} shots (${res.planned_total_duration_sec}s) · Job: ${res.compute_job?.display_status}`);
+    } catch (e: any) {
+      setErr(e?.message || 'Autonomous Film Director failed.');
+    } finally {
+      setFilmBusy(false);
+    }
+  };
 
   const runInAppCinematic = async () => {
     if (!lastProjectId) { setErr('Create or select a project with scene frames first.'); return; }
@@ -791,6 +811,51 @@ export function UnifiedStoryWorkspace({
             <strong>Voice Notice:</strong> No verified native Kannada (<code>KN</code>) TTS voice is installed locally yet. Videos will use synchronized music/SFX without pretending English TTS is Kannada dialogue.
           </div>
         )}
+
+        {/* 1-Sentence Autonomous Film Director (No Antigravity Required!) */}
+        <div className="card mt" style={{ background: 'var(--surface-2)', border: '1px solid rgba(167,139,250,0.35)' }}>
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <strong>🎬 Autonomous Film Studio (No Antigravity Needed)</strong>
+              <div className="muted" style={{ fontSize: 12 }}>
+                Enter one plain sentence — CAIF researches, builds the locked Production Bible, plans every shot &amp; camera lens, assigns voices/score, and queues real AI video honestly.
+              </div>
+            </div>
+          </div>
+          <div className="row mt" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: 260 }}
+              placeholder="e.g. Create a 5-minute realistic cinematic Hindi horror film about a passenger on an isolated road..."
+              value={filmPrompt}
+              onChange={(e) => setFilmPrompt(e.target.value)}
+            />
+            <button className="btn primary sm" disabled={filmBusy} onClick={runFilmDirector}>
+              {filmBusy ? 'Directing...' : 'Direct & Start Film'}
+            </button>
+          </div>
+          {filmResult && (
+            <div className="mt" style={{ borderTop: '1px solid var(--border)', paddingTop: 10, fontSize: 12 }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="badge info">{filmResult.parsed_request?.genre} · {filmResult.parsed_request?.language}</span>
+                <span className="badge ok">{filmResult.shot_count} shots · {filmResult.planned_total_duration_sec}s</span>
+                <span className={`badge ${filmResult.compute_job?.display_status === 'QUEUED' ? 'ok' : 'warn'}`}>
+                  Compute: {filmResult.compute_job?.display_status}
+                </span>
+                <span className="badge ok">Antigravity Required: NO</span>
+              </div>
+              <div className="mt" style={{ display: 'grid', gap: 4 }}>
+                {(filmResult.stages || []).map((st: any) => (
+                  <div key={st.stage} className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
+                    <span>{st.stage}</span>
+                    <span className="muted" style={{ fontSize: 11 }}>{st.detail}</span>
+                    <span className={`badge ${st.status === 'DONE' || st.status === 'READY' ? 'ok' : 'warn'}`}>{st.status}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* 1-Click Native-Audio Lip-Sync Director Pack & Clip Merge (No Chat Needed) */}
         <div className="card mt" style={{ background: 'var(--surface-2)', border: '1px solid rgba(56,189,248,0.28)' }}>

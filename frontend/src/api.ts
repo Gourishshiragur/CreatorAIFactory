@@ -219,4 +219,7 @@ export const api = {
   reviewDevelopment: (body: any) => req<any>('/review/development', { method: 'POST', body: JSON.stringify(body) }),
   reviewContent: (projectId: string, body: any = {}) => req<any>(`/review/content/${projectId}`, { method: 'POST', body: JSON.stringify(body) }),
   workersStatus: () => req<any>('/workers/status'),
+  directFilm: (body: { prompt: string; title?: string; project_id?: string; enable_network_research?: boolean; allow_local_fallback?: boolean }) =>
+    req<any>('/film-studio/direct', { method: 'POST', body: JSON.stringify(body) }),
+  antigravityStatus: () => req<any>('/film-studio/antigravity-status'),
 };
