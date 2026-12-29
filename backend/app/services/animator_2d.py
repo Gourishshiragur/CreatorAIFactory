@@ -396,39 +396,42 @@ class Procedural2DAnimator:
         r_arm_ang = 0.35
         head_tilt = math.sin(t * 2.0) * 3.0
         if action == "walk":
-            bob = abs(math.sin(t * 6.5)) * 12 * scale
-            leg_swing = math.sin(t * 6.5) * 28 * scale
-            l_arm_ang = -math.sin(t * 6.5) * 0.65
-            r_arm_ang = math.sin(t * 6.5) * 0.65
+            bob = abs(math.sin(t * 4.8)) * 5 * scale
+            leg_swing = math.sin(t * 4.8) * 20 * scale
+            l_arm_ang = -math.sin(t * 4.8) * 0.36
+            r_arm_ang = math.sin(t * 4.8) * 0.36
         elif action == "dance":
-            bob = abs(math.sin(t * 8.0)) * 22 * scale
-            leg_swing = math.sin(t * 4.0) * 18 * scale
-            l_arm_ang = -1.1 + math.sin(t * 8.0) * 0.55
-            r_arm_ang = 1.1 - math.cos(t * 8.0) * 0.55
-            head_tilt = math.sin(t * 4.0) * 7.0
+            bob = abs(math.sin(t * 7.2)) * 16 * scale
+            leg_swing = math.sin(t * 3.6) * 14 * scale
+            l_arm_ang = -1.0 + math.sin(t * 7.2) * 0.45
+            r_arm_ang = 1.0 - math.cos(t * 7.2) * 0.45
+            head_tilt = math.sin(t * 3.6) * 5.0
         elif action == "wave":
-            bob = math.sin(t * 3.2) * 5 * scale
-            l_arm_ang = -0.25
-            r_arm_ang = -2.2 + math.sin(t * 9.0) * 0.45
+            bob = 0.0
+            l_arm_ang = -0.18
+            r_arm_ang = -2.1 + math.sin(t * 7.5) * 0.38
         elif action == "explain":
-            bob = math.sin(t * 3.0) * 4 * scale
-            l_arm_ang = -0.55 + math.sin(t * 3.8) * 0.25
-            r_arm_ang = -1.25 + math.sin(t * 4.8) * 0.35
+            bob = 0.0
+            l_arm_ang = -0.35 + math.sin(t * 3.2) * 0.16
+            r_arm_ang = -0.95 + math.sin(t * 4.0) * 0.22
         else:
-            bob = math.sin(t * 2.8) * 4 * scale
+            # Standing upright: strictly grounded with zero bouncing or knee bending
+            bob = 0.0
 
         hip_y = ground_y - 95 * scale - bob
         shoulder_y = hip_y - 96 * scale
         head_y = shoulder_y - 54 * scale
         limb_w = max(4, int(18 * scale))
 
-        # Legs (animated joints)
-        l_knee_x = cx - 18 * scale + leg_swing * 0.55
-        l_foot_x = cx - 22 * scale + leg_swing
-        r_knee_x = cx + 18 * scale - leg_swing * 0.55
-        r_foot_x = cx + 22 * scale - leg_swing
-        draw.line([(cx - 16 * scale, hip_y), (l_knee_x, hip_y + 46 * scale), (l_foot_x, ground_y - 6 * scale)], fill=pants, width=limb_w)
-        draw.line([(cx + 16 * scale, hip_y), (r_knee_x, hip_y + 46 * scale), (r_foot_x, ground_y - 6 * scale)], fill=pants, width=limb_w)
+        # Legs: straight vertical alignment when standing; smooth centered stride when walking (no bowed knees!)
+        l_hip_x = cx - 18 * scale
+        r_hip_x = cx + 18 * scale
+        l_foot_x = l_hip_x + leg_swing
+        r_foot_x = r_hip_x - leg_swing
+        l_knee_x = (l_hip_x + l_foot_x) * 0.5
+        r_knee_x = (r_hip_x + r_foot_x) * 0.5
+        draw.line([(l_hip_x, hip_y), (l_knee_x, hip_y + 46 * scale), (l_foot_x, ground_y - 6 * scale)], fill=pants, width=limb_w)
+        draw.line([(r_hip_x, hip_y), (r_knee_x, hip_y + 46 * scale), (r_foot_x, ground_y - 6 * scale)], fill=pants, width=limb_w)
         # Shoes
         draw.rounded_rectangle([l_foot_x - 16 * scale, ground_y - 14 * scale, l_foot_x + 20 * scale, ground_y + 2 * scale], radius=6, fill=accent)
         draw.rounded_rectangle([r_foot_x - 16 * scale, ground_y - 14 * scale, r_foot_x + 20 * scale, ground_y + 2 * scale], radius=6, fill=accent)

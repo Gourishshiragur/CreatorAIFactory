@@ -367,18 +367,33 @@ phase = {s_idx * 1.1:.2f}
 step_kf = max(2, {int(frame_step) * 2})
 for f in range(1, {total_frames} + 1, step_kf):
     t = f / {float(fps)} + phase
-    root.location.z = abs(math.sin(t * 4.2)) * (0.24 if "{action}" == "dance" else 0.13)
+    if "{action}" == "dance":
+        root.location.z = abs(math.sin(t * 4.2)) * 0.16
+    elif "{action}" == "jump":
+        root.location.z = max(0.0, math.sin(t * 3.8)) * 0.28
+    elif "{action}" == "walk":
+        root.location.z = abs(math.sin(t * 3.2)) * 0.018
+    else:
+        # Standing / talk / explain / wave: keep grounded with zero continuous knee bounce!
+        root.location.z = 0.0
     if "{action}" == "walk":
-        root.location.x = math.sin(t * 1.2) * 1.35
+        root.location.x = math.sin(t * 1.1) * 1.25
     elif "{action}" == "interact":
-        root.location.x = math.sin(t * 0.9) * 0.7
+        root.location.x = math.sin(t * 0.8) * 0.55
     root.keyframe_insert(data_path="location", frame=f)
 
-    r_arm.rotation_euler[0] = math.sin(t * 6.5) * (0.95 if "{action}" in ("wave", "dance") else 0.52)
+    if "{action}" in ("wave", "dance"):
+        r_arm.rotation_euler[0] = math.sin(t * 5.2) * 0.85
+        l_arm.rotation_euler[0] = -math.sin(t * 4.8) * (0.80 if "{action}" == "dance" else 0.12)
+    elif "{action}" == "walk":
+        r_arm.rotation_euler[0] = math.sin(t * 3.2) * 0.28
+        l_arm.rotation_euler[0] = -math.sin(t * 3.2) * 0.28
+    else:
+        r_arm.rotation_euler[0] = math.sin(t * 2.4) * 0.18
+        l_arm.rotation_euler[0] = -math.sin(t * 2.0) * 0.08
     r_arm.keyframe_insert(data_path="rotation_euler", frame=f)
-    l_arm.rotation_euler[0] = -math.sin(t * 5.2) * (0.95 if "{action}" == "dance" else 0.48)
     l_arm.keyframe_insert(data_path="rotation_euler", frame=f)
-    head.rotation_euler[2] = math.sin(t * 2.4) * 0.22
+    head.rotation_euler[2] = math.sin(t * 1.8) * 0.10
     head.keyframe_insert(data_path="rotation_euler", frame=f)
     mouth.scale[2] = {mouth_scale_z} + (abs(math.sin(t * 9.0)) * 0.08 if "{action}" in ("talk", "explain", "wave") else 0.03)
     mouth.keyframe_insert(data_path="scale", frame=f)
@@ -400,8 +415,12 @@ for f in range(1, {total_frames} + 1, step_kf):
         fg.location.x = base_fx + math.sin(t * 0.45 + fi * 1.7) * 1.6
         fg.keyframe_insert(data_path="location", frame=f)
     if comp_root is not None:
-        comp_root.location.x = 2.05 + math.sin(t * 0.8) * 0.35
-        comp_root.location.z = abs(math.sin(t * 2.8)) * 0.08
+        if "{action}" == "walk":
+            comp_root.location.x = 2.05 + math.sin(t * 0.8) * 0.35
+            comp_root.location.z = abs(math.sin(t * 2.4)) * 0.015
+        else:
+            comp_root.location.x = 2.05
+            comp_root.location.z = 0.0
         comp_root.keyframe_insert(data_path="location", frame=f)
     for bl, bx, bi in park_balloons:
         bl.location.z = 2.65 + math.sin(t * 2.2 + bi * 2.0) * 0.45

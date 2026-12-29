@@ -442,25 +442,26 @@ def run_test(tid: str):
     n = 24
 
     if tid == "test_01_rish_walk":
+        # Balanced upright gait: straight aligned spine, subtle natural vertical shift (<=1.2cm), minimal non-crouched knee angle, relaxed arms close to torso!
         for f in range(1, n + 1):
             t = (f - 1) / float(n - 1)
             ph = t * math.tau * 2.0
             sw = math.sin(ph)
-            rig.location = (0.0, 0.8 - t * 1.6, abs(math.cos(ph)) * 0.032)
+            rig.location = (0.0, 0.8 - t * 1.6, abs(math.sin(ph)) * 0.010)
             rig.keyframe_insert("location", frame=f)
-            _kf_bone(pb, "spine02", (0.04, 0.0, sw * 0.08), f)
-            _kf_bone(pb, "upperleg01.L", (sw * 0.42, 0.0, 0.0), f)
-            _kf_bone(pb, "upperleg01.R", (-sw * 0.42, 0.0, 0.0), f)
-            _kf_bone(pb, "lowerleg01.L", (max(0.0, -sw) * 0.48, 0.0, 0.0), f)
-            _kf_bone(pb, "lowerleg01.R", (max(0.0, sw) * 0.48, 0.0, 0.0), f)
-            _kf_bone(pb, "foot.L", (-sw * 0.14, 0.0, 0.0), f)
-            _kf_bone(pb, "foot.R", (sw * 0.14, 0.0, 0.0), f)
-            _kf_bone(pb, "upperarm01.L", (-sw * 0.28 + 0.04, 0.0, -0.46), f)
-            _kf_bone(pb, "upperarm01.R", (sw * 0.28 + 0.04, 0.0, 0.46), f)
-            _kf_bone(pb, "lowerarm01.L", (0.14 + max(0.0, -sw) * 0.16, 0.0, 0.0), f)
-            _kf_bone(pb, "lowerarm01.R", (0.14 + max(0.0, sw) * 0.16, 0.0, 0.0), f)
-            _kf_bone(pb, "head", (0.0, math.sin(t * math.pi) * 0.12, 0.0), f)
-            _set_fingers(pb, "L", 0.05, f); _set_fingers(pb, "R", 0.05, f)
+            _kf_bone(pb, "spine02", (0.01, 0.0, sw * 0.045), f)
+            _kf_bone(pb, "upperleg01.L", (sw * 0.28, 0.0, 0.0), f)
+            _kf_bone(pb, "upperleg01.R", (-sw * 0.28, 0.0, 0.0), f)
+            _kf_bone(pb, "lowerleg01.L", (max(0.0, -sw) * 0.14, 0.0, 0.0), f)
+            _kf_bone(pb, "lowerleg01.R", (max(0.0, sw) * 0.14, 0.0, 0.0), f)
+            _kf_bone(pb, "foot.L", (-sw * 0.08, 0.0, 0.0), f)
+            _kf_bone(pb, "foot.R", (sw * 0.08, 0.0, 0.0), f)
+            _kf_bone(pb, "upperarm01.L", (-sw * 0.18 + 0.02, 0.0, -0.62), f)
+            _kf_bone(pb, "upperarm01.R", (sw * 0.18 + 0.02, 0.0, 0.62), f)
+            _kf_bone(pb, "lowerarm01.L", (0.08 + max(0.0, -sw) * 0.06, 0.0, 0.0), f)
+            _kf_bone(pb, "lowerarm01.R", (0.08 + max(0.0, sw) * 0.06, 0.0, 0.0), f)
+            _kf_bone(pb, "head", (0.0, math.sin(t * math.pi) * 0.06, 0.0), f)
+            _set_fingers(pb, "L", 0.08, f); _set_fingers(pb, "R", 0.08, f)
             _kf_expr(body, f, smile=0.30, blink=0.9 if f in (11, 12) else 0.0)
         return _render_and_encode(tid, (2.2, -2.2, 1.25), (0.0, 0.0, 0.95), n, telemetry_fn=lambda f: {"min_foot_z_m": _min_foot_z(rig)})
 

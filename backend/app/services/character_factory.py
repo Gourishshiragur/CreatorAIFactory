@@ -590,3 +590,161 @@ def list_library_characters() -> list[dict[str, Any]]:
         except Exception:
             continue
     return out
+
+
+# ---------------------------------------------------------------------------
+# SHARED POSTURE, WALK, GRIP & CONSISTENCY RULES + QUANTITATIVE QA VALIDATOR
+# (Reused by Blender renderers, cloud_video prompt packs, and pytest QA.)
+# ---------------------------------------------------------------------------
+
+CHARACTER_POSTURE_RULES: dict[str, dict[str, float]] = {
+    "stand": {
+        "max_knee_bend_deg": 8.0,
+        "max_spine_lean_deg": 6.0,
+        "max_vertical_bounce_m": 0.015,
+        "max_foot_z_abs_m": 0.030,
+        "max_hand_to_prop_m": 0.065,
+    },
+    "walk": {
+        # Balanced upright walking gait — forbids crouched/bent-knee exaggerated walk!
+        "max_knee_bend_deg": 12.0,
+        "max_spine_lean_deg": 6.0,
+        "max_vertical_bounce_m": 0.018,
+        "max_foot_z_abs_m": 0.045,
+        "max_hand_to_prop_m": 0.065,
+    },
+    "hold_object": {
+        "max_knee_bend_deg": 8.0,
+        "max_spine_lean_deg": 6.0,
+        "max_vertical_bounce_m": 0.015,
+        "max_foot_z_abs_m": 0.030,
+        "max_hand_to_prop_m": 0.065,
+    },
+    "use_tool": {
+        "max_knee_bend_deg": 8.0,
+        "max_spine_lean_deg": 8.0,
+        "max_vertical_bounce_m": 0.015,
+        "max_foot_z_abs_m": 0.030,
+        "max_hand_to_prop_m": 0.065,
+    },
+}
+
+
+def build_animation_prompt_block(
+    char_ids: list[str],
+    action: str = "stand",
+    prop_name: str = "",
+    framing: str = "full_body",
+) -> dict[str, str]:
+    """Generate shared structured posture, gait, grip & identity prompt instructions.
+
+    NOTE: Prompts reduce defects in AI video models but NEVER guarantee perfection
+    by themselves — pair every generated clip with frame/telemetry QA inspection.
+    """
+    act = (action or "stand").lower()
+    char_notes = []
+    for cid in char_ids:
+        key = "rish_father" if cid.lower() in ("rish", "rig", "rish_father", "father") else (
+            "ved_son" if cid.lower() in ("ved", "ved_son", "son") else cid
+        )
+        spec = CHARACTER_SPECS.get(key)
+        if spec:
+            char_notes.append(
+                f"{spec['display_name']} ({spec['height_m']}m tall, {spec['hair']}, {spec['clothing']})"
+            )
+    identity_lock = (
+        "Preserve exact original character designs, heights (Rish 1.76m, Ved 0.88m), faces, hairstyles, "
+        "and outfits across every frame using existing character reference images: "
+        + "; ".join(char_notes)
+    ) if char_notes else "Preserve exact original character reference identity, heights, and outfits."
+
+    if act == "walk":
+        motion_lock = (
+            "Smooth balanced upright walking gait with straight spine, level shoulders, natural arm swing close "
+            "to torso, calm minimal straight-leg stride without crouched or bent-knee walking, feet meeting ground naturally."
+        )
+    elif act in ("sit", "sitting"):
+        motion_lock = "Seated naturally upright with hips supported, knees ~90 degrees, feet grounded flat on floor."
+    else:
+        motion_lock = (
+            "Standing completely upright with straight legs, aligned knees, straight spine, level relaxed shoulders, "
+            "balanced body weight, both feet planted flat on ground, zero bouncing, zero crouching or squatting."
+        )
+
+    grip_lock = (
+        f"Hands visibly wrap and firmly grip the {prop_name} with natural curved fingers and thumb; "
+        f"zero floating, zero gap, zero hand clipping through the {prop_name}."
+    ) if prop_name else "Hands relaxed naturally at sides with slight gentle finger curvature."
+
+    frame_lock = (
+        "Full-body wide framing showing head to shoes clearly so posture, legs, and grounded feet remain fully visible."
+        if framing == "full_body" else "Medium framing preserving upper body posture and visible hand grip."
+    )
+
+    negative = (
+        "bent knees while standing, squatting, crouching, hunched spine, leaning awkwardly, unbalanced walk, "
+        "wobbly gait, exaggerated knee bend walking, bouncing while standing, floating props, detached objects, "
+        "objects passing through hands, wrong finger placement, sliding feet, hovering feet, changing proportions, "
+        "inconsistent height, wrong outfit, deformed face, extra fingers"
+    )
+    return {
+        "positive": f"{identity_lock}. {motion_lock} {grip_lock} {frame_lock}",
+        "negative": negative,
+        "qa_note": "Prompt guidance only — verify actual frames with evaluate_pose_telemetry() / visual inspection.",
+    }
+
+
+def evaluate_pose_telemetry(
+    samples: list[dict[str, float]],
+    action: str = "stand",
+    require_prop: bool = False,
+) -> dict[str, Any]:
+    """Validate sampled frame telemetry against biomechanics posture, gait & grip thresholds."""
+    rules = CHARACTER_POSTURE_RULES.get(action, CHARACTER_POSTURE_RULES["stand"])
+    if not samples:
+        return {"passed": False, "action": action, "defects": ["No frame telemetry samples provided."], "metrics": {}}
+
+    knee_vals = [float(s.get("knee_bend_deg", 0.0)) for s in samples]
+    spine_vals = [abs(float(s.get("spine_lean_deg", 0.0))) for s in samples]
+    hip_z_vals = [float(s.get("hip_z_m", 0.0)) for s in samples]
+    foot_z_vals = [float(s.get("min_foot_z_m", 0.0)) for s in samples]
+    prop_vals = [float(s.get("hand_to_prop_m", 0.0)) for s in samples if "hand_to_prop_m" in s]
+    heights = [float(s.get("height_m", 0.0)) for s in samples if float(s.get("height_m", 0.0)) > 0.0]
+
+    max_knee = max(knee_vals)
+    max_spine = max(spine_vals)
+    bounce = max(hip_z_vals) - min(hip_z_vals)
+    max_foot_err = max(abs(z) for z in foot_z_vals)
+    max_prop_dist = max(prop_vals) if prop_vals else 0.0
+    height_drift = (max(heights) - min(heights)) if len(heights) >= 2 else 0.0
+
+    defects: list[str] = []
+    if max_knee > rules["max_knee_bend_deg"]:
+        defects.append(f"Knee bend {max_knee:.1f} deg exceeds limit {rules['max_knee_bend_deg']:.1f} deg for '{action}'.")
+    if max_spine > rules["max_spine_lean_deg"]:
+        defects.append(f"Spine lean {max_spine:.1f} deg exceeds limit {rules['max_spine_lean_deg']:.1f} deg.")
+    if bounce > rules["max_vertical_bounce_m"]:
+        defects.append(f"Vertical bounce {bounce:.4f} m exceeds limit {rules['max_vertical_bounce_m']:.4f} m.")
+    if max_foot_err > rules["max_foot_z_abs_m"]:
+        defects.append(f"Foot grounding error {max_foot_err:.4f} m exceeds limit {rules['max_foot_z_abs_m']:.4f} m.")
+    if require_prop:
+        if not prop_vals:
+            defects.append("Missing hand_to_prop_m telemetry for held-object validation.")
+        elif max_prop_dist > rules["max_hand_to_prop_m"]:
+            defects.append(f"Hand-to-prop gap {max_prop_dist:.4f} m exceeds grip limit {rules['max_hand_to_prop_m']:.4f} m.")
+    if height_drift > 0.03:
+        defects.append(f"Character height drifted {height_drift:.4f} m across frames.")
+
+    return {
+        "passed": len(defects) == 0,
+        "action": action,
+        "metrics": {
+            "max_knee_bend_deg": round(max_knee, 2),
+            "max_spine_lean_deg": round(max_spine, 2),
+            "vertical_bounce_m": round(bounce, 4),
+            "max_foot_ground_err_m": round(max_foot_err, 4),
+            "max_hand_to_prop_m": round(max_prop_dist, 4) if prop_vals else None,
+            "height_drift_m": round(height_drift, 4),
+        },
+        "defects": defects,
+    }

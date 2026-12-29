@@ -13,17 +13,26 @@ from app.config import get_settings
 from app.services.ffmpeg_service import FFmpegService
 
 
+POSTURE_AND_GRIP_NEGATIVE_PROMPT = (
+    "bent knees while standing, squatting, crouching, hunched spine, leaning awkwardly, "
+    "unbalanced walk, wobbly gait, exaggerated knee bend walking, bouncing while standing, "
+    "floating props, detached objects, objects passing through hands, wrong finger placement, "
+    "sliding feet, hovering feet, changing body proportions, inconsistent height, wrong outfit"
+)
+
 REALISTIC_CINEMATIC_NEGATIVE = (
     "cartoon, anime, 3d mannequin, primitive shapes, clay figure, plastic skin, low poly, "
     "roblox, minecraft, toy, doll, cel shaded, illustrated, slideshow, static image, blurry, "
-    "deformed face, extra limbs, distorted hands, overexposed, watermark, text overlay, subtitles"
+    "deformed face, extra limbs, distorted hands, overexposed, watermark, text overlay, subtitles, "
+    + POSTURE_AND_GRIP_NEGATIVE_PROMPT
 )
 
 # Dedicated stop-motion claymation negative prompt (distinct from 2D cartoon & flat CGI!)
 CLAYMATION_NEGATIVE_PROMPT = (
     "2d cartoon, flat vector, anime, cel shaded, glossy plastic cgi, smooth unreal engine skin, "
     "photorealistic human skin, slideshow, static still frame, blurry, deformed hands, extra fingers, "
-    "watermark, text overlay, subtitles, inconsistent character face, changing clothes"
+    "watermark, text overlay, subtitles, inconsistent character face, changing clothes, "
+    + POSTURE_AND_GRIP_NEGATIVE_PROMPT
 )
 
 CLAYMATION_STYLE_TOKENS = (
@@ -379,12 +388,23 @@ class CloudVideoAdapter:
                     "realistic lighting continuity and filmic depth of field."
                 )
 
+        from app.services.character_factory import build_animation_prompt_block
+
         pack_scenes: list[dict[str, Any]] = []
         for idx, sc in enumerate(scenes, start=1):
             desc = str(sc.get("visual_description") or sc.get("description") or sc.get("title") or "").strip()
             cam = str(sc.get("camera") or "slow cinematic dolly push-in").strip()
             dur = max(3.0, float(sc.get("duration_sec") or 5.0))
-            full_prompt = f"{desc}. {character_bible}. Camera: {cam}. {style_lock}."
+            act = str(sc.get("action") or ("walk" if "walk" in desc.lower() else "stand"))
+            prop = str(sc.get("prop") or "")
+            low_ctx = f"{project_title} {character_bible} {desc}".lower()
+            chars_here = []
+            if any(k in low_ctx for k in ("rish", "rig", "father")):
+                chars_here.append("rish_father")
+            if any(k in low_ctx for k in ("ved", "son", "toddler")):
+                chars_here.append("ved_son")
+            posture_block = build_animation_prompt_block(chars_here, action=act, prop_name=prop, framing="full_body")
+            full_prompt = f"{desc}. {character_bible}. {posture_block['positive']}. Camera: {cam}. {style_lock}."
             pack_scenes.append({
                 "scene_index": idx,
                 "title": str(sc.get("title") or f"Scene {idx}"),
@@ -396,6 +416,7 @@ class CloudVideoAdapter:
                 "seed": 1000 + idx,
                 "prompt": full_prompt,
                 "negative_prompt": REALISTIC_CINEMATIC_NEGATIVE,
+                "posture_qa_note": posture_block["qa_note"],
                 "dialogue_hi": str(sc.get("dialogue") or ""),
                 "audio_cue": str(sc.get("audio_cue") or ""),
                 "output_filename": f"scene_{idx:02d}.mp4",
