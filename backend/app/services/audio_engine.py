@@ -166,6 +166,81 @@ class AudioEngine:
         dur = max(2.0, min(300.0, float(duration_sec)))
         n_samples = int(dur * sample_rate)
 
+        # Fast cinema piano + warm cello/strings soundtrack for emotional/heartwarming stories
+        if mood in ("emotional", "heartwarming", "inspirational", "sad"):
+            import numpy as np
+
+            buf_arr = np.zeros(n_samples, dtype=np.float32)
+
+            def _add_piano(t0: float, freq: float, note_dur: float = 2.8, amp: float = 0.16) -> None:
+                i0 = int(t0 * sample_rate)
+                m = min(int(note_dur * sample_rate), n_samples - i0)
+                if m <= 0:
+                    return
+                lt = np.linspace(0, m / sample_rate, m, endpoint=False, dtype=np.float32)
+                n_env = np.minimum(lt / 0.02, 1.0) * np.exp(-lt * 1.35)
+                tone = (
+                    1.0 * np.sin(2 * np.pi * freq * lt)
+                    + 0.35 * np.sin(2 * np.pi * freq * 2.0 * lt) * np.exp(-lt * 2.0)
+                    + 0.12 * np.sin(2 * np.pi * freq * 3.0 * lt) * np.exp(-lt * 3.5)
+                )
+                buf_arr[i0:i0 + m] += tone * n_env * amp
+
+            def _add_strings(t0: float, freqs: list[float], pad_dur: float, amp: float = 0.085) -> None:
+                i0 = int(t0 * sample_rate)
+                m = min(int(pad_dur * sample_rate), n_samples - i0)
+                if m <= 0:
+                    return
+                lt = np.linspace(0, m / sample_rate, m, endpoint=False, dtype=np.float32)
+                s_env = np.minimum(lt / 1.8, 1.0) * np.minimum((pad_dur - lt) / 2.2, 1.0)
+                pad = np.zeros(m, dtype=np.float32)
+                for f in freqs:
+                    pad += np.sin(2 * np.pi * f * lt + 0.15 * np.sin(2 * np.pi * 4.5 * lt))
+                    pad += 0.35 * np.sin(2 * np.pi * (f * 2.0) * lt)
+                buf_arr[i0:i0 + m] += (pad / max(len(freqs), 1)) * s_env * amp
+
+            minor_prog = [[220.00, 261.63, 329.63], [174.61, 220.00, 261.63], [130.81, 196.00, 261.63], [196.00, 246.94, 293.66]]
+            hopeful_prog = [[261.63, 329.63, 392.00], [196.00, 246.94, 392.00], [174.61, 261.63, 329.63], [220.00, 261.63, 392.00]]
+            hope_t = dur * (0.25 if mood == "inspirational" else (0.95 if mood == "sad" else 0.56))
+            climax_t = dur * 0.80
+            t_cur = 0.4
+            ci = 0
+            while t_cur < dur - 2.0:
+                is_hope = t_cur >= hope_t
+                prog = hopeful_prog if is_hope else minor_prog
+                chord_f = prog[ci % len(prog)]
+                sw = 1.25 if t_cur >= climax_t else (1.0 if is_hope else 0.72)
+                _add_strings(t_cur, [c * 0.5 for c in chord_f], 5.0, amp=0.075 * sw)
+                for bi, f in enumerate([chord_f[0], chord_f[1], chord_f[2], chord_f[1] * 2.0]):
+                    _add_piano(t_cur + bi * 1.15, f, note_dur=3.2, amp=0.14 * (1.1 if is_hope else 0.9))
+                t_cur += 4.6
+                ci += 1
+            _add_strings(max(dur - 6.0, 0.0), [130.81, 196.00, 261.63, 329.63], min(5.8, dur), amp=0.11)
+            fi = min(int(2.0 * sample_rate), n_samples)
+            fo = min(int(3.2 * sample_rate), n_samples)
+            if fi > 0:
+                buf_arr[:fi] *= np.linspace(0, 1, fi, dtype=np.float32)
+            if fo > 0:
+                buf_arr[-fo:] *= np.linspace(1, 0, fo, dtype=np.float32)
+            peak = float(np.max(np.abs(buf_arr))) if len(buf_arr) else 0.0
+            if peak > 0.96:
+                buf_arr *= 0.92 / peak
+            pcm = np.clip(buf_arr * 32767.0, -32768, 32767).astype(np.int16)
+            with wave.open(str(output_wav), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(sample_rate)
+                wf.writeframes(pcm.tobytes())
+            return {
+                "ok": True,
+                "provider": "caif_procedural_audio",
+                "license": "original_local_generated",
+                "commercial_safe": True,
+                "mood": mood,
+                "path": str(output_wav),
+                "duration_sec": round(dur, 3),
+            }
+
         # Mood chord progressions (Hz)
         moods = {
             "kids": [(261.63, 329.63, 392.00), (349.23, 440.00, 523.25), (392.00, 493.88, 587.33), (261.63, 329.63, 523.25)],
@@ -282,6 +357,7 @@ class AudioEngine:
             "whoosh": 0.45, "chime": 0.65, "pop": 0.18, "riser": 1.1,
             "train_rumble": 10.0, "train_whistle": 4.2, "footsteps": 4.2, "door_slam": 1.6,
             "horror_impact": 2.4, "whisper_wind": 8.0, "heartbeat": 4.5,
+            "rain": 12.0, "phone_chime": 1.4,
         }
         dur = float(duration_override or default_durs.get(kind, 0.4))
         n = int(dur * sample_rate)
@@ -358,6 +434,18 @@ class AudioEngine:
                 lub = math.exp(-((hb - 0.12) ** 2) / 0.0018) * math.sin(two_pi * 52 * t)
                 dub = math.exp(-((hb - 0.32) ** 2) / 0.0014) * math.sin(two_pi * 44 * t) * 0.72
                 v = (lub + dub) * 1.15
+            elif kind == "rain":
+                # Gentle monsoon rain wash (filtered pink-like hiss that never drowns dialogue)
+                noise = rng.uniform(-1, 1)
+                lp = 0.86 * lp + 0.14 * noise
+                hp = noise - lp
+                env = min(1.0, t / 1.2) * min(1.0, (dur - t) / 1.2)
+                v = (hp * 0.24 + lp * 0.14) * env
+            elif kind == "phone_chime":
+                # Soft warm dual-ring chime (for emotional/story phone calls)
+                b0 = math.sin(two_pi * 880.0 * t) * math.exp(-t * 6.5) if t < 0.45 else 0.0
+                b1 = math.sin(two_pi * 880.0 * (t - 0.48)) * math.exp(-(t - 0.48) * 6.5) if 0.48 <= t < 1.1 else 0.0
+                v = (b0 + b1) * 0.45
             else:  # whoosh
                 env = math.sin(math.pi * u) ** 1.6
                 v = (rng.uniform(-1, 1) * 0.45 + math.sin(two_pi * (160 + 260 * u) * t) * 0.2) * env

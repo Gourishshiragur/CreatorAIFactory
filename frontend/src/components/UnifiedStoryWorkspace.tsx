@@ -138,13 +138,37 @@ export function UnifiedStoryWorkspace({
   const [mergeResult, setMergeResult] = useState<any>(null);
   const [autoPlan, setAutoPlan] = useState<any>(null);
   const [autoBusy, setAutoBusy] = useState(false);
+  const [inAppBusy, setInAppBusy] = useState(false);
+  const [inAppResult, setInAppResult] = useState<any>(null);
+
+  const runInAppCinematic = async () => {
+    if (!lastProjectId) { setErr('Create or select a project with scene frames first.'); return; }
+    setInAppBusy(true); setErr(''); setNotice('');
+    try {
+      const res = await api.produceCinematicInApp(lastProjectId, { enable_network_research: true, allow_local_voice_fallback: true });
+      setInAppResult(res);
+      onProjectChange();
+      setNotice(`In-app render complete: ${res.duration_sec}s (${res.asset_role}) · music=${res.music_mood} · research=${res.internet_research_summary?.sources_succeeded}/${res.internet_research_summary?.sources_total} sources`);
+    } catch (e: any) {
+      setErr(e?.message || 'In-app production failed.');
+    } finally {
+      setInAppBusy(false);
+    }
+  };
 
   const runAutoDirect = async () => {
     const q = (brief.trim() || title.trim() || screenplay.trim());
     if (!q) { setErr('Enter a topic or story title first.'); return; }
     setAutoBusy(true); setErr(''); setNotice('');
     try {
-      const res = await api.autoDirect({ topic: q, title: title.trim(), auto_fetch_cc0: true, probe_github: true });
+      const res = await api.autoDirect({
+        topic: q,
+        title: title.trim(),
+        style_mode: style === 'auto' ? '' : style,
+        auto_fetch_cc0: true,
+        probe_github: true,
+        enable_network: true,
+      });
       setAutoPlan(res);
       const d = res.auto_decisions || {};
       if (d.category) setCategory(d.category);
@@ -784,6 +808,9 @@ export function UnifiedStoryWorkspace({
               <button className="btn sm" disabled={directorBusy} onClick={generateDirectorPack}>
                 {directorBusy ? 'Building Pack...' : '🎬 Generate 8s Director Pack'}
               </button>
+              <button className="btn sm" disabled={inAppBusy || !lastProjectId} onClick={runInAppCinematic} title="Research -> Voice -> Original Music/SFX -> 4-Bus Mix -> Animated Render (in-app)">
+                {inAppBusy ? 'Rendering...' : '🎥 Render In-App (Research+Voice+FX)'}
+              </button>
               <label className="btn sm primary" style={{ cursor: mergeBusy ? 'not-allowed' : 'pointer', opacity: mergeBusy ? 0.65 : 1 }}>
                 {mergeBusy ? 'Merging Clips...' : '📥 Upload & Merge Native Clips'}
                 <input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mkv" multiple hidden disabled={mergeBusy} onChange={handleNativeClipsMerge} />
@@ -797,17 +824,37 @@ export function UnifiedStoryWorkspace({
           {autoPlan && (
             <div className="mt" style={{ borderTop: '1px solid var(--border)', paddingTop: 10, fontSize: 12 }}>
               <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="badge ok">Style: {autoPlan.auto_decisions?.style_detection?.style_mode || 'auto'}</span>
                 <span className="badge ok">Lighting: {autoPlan.auto_decisions?.lighting_label}</span>
                 <span className="badge info">Video: {autoPlan.live_readiness?.video_route}</span>
                 <span className="badge ok">Voice: {autoPlan.live_readiness?.voice_route}</span>
+                <span className="badge info">Music: {autoPlan.auto_decisions?.music_mood}</span>
                 <span className="badge info">CC0 Assets: {(autoPlan.cc0_assets_prepared || []).length} checked</span>
               </div>
+              {autoPlan.internet_research && (
+                <div className="mt" style={{ fontSize: 11.5 }}>
+                  <strong>Live Internet Research:</strong> {autoPlan.internet_research.sources_succeeded}/{autoPlan.internet_research.sources_total} free sources responded{' '}
+                  <span className="muted">
+                    ({(autoPlan.internet_research.sources_checked || []).map((s: any) => `${s.source}:${s.ok ? '✓' : s.skipped ? 'skip' : 'off'}`).join(' · ')})
+                  </span>
+                </div>
+              )}
+              {autoPlan.viral_cinematic_grammar && (
+                <div className="muted mt" style={{ fontSize: 11.5 }}>
+                  <strong>Viral-Reel Grammar ({autoPlan.viral_cinematic_grammar.archetype}):</strong> {autoPlan.viral_cinematic_grammar.hook_0_3s} · FX: {(autoPlan.viral_cinematic_grammar.atmosphere_fx || []).join(', ')}
+                </div>
+              )}
               <div className="muted mt" style={{ fontSize: 11.5 }}>
                 Open-source stack: {(autoPlan.selected_opensource_stack || []).map((s: any) => s.name).join(' · ')}
               </div>
               {(autoPlan.trending_github_discovered || []).length > 0 && (
                 <div className="muted mt" style={{ fontSize: 11 }}>
-                  Trending GitHub (read-only discovery): {(autoPlan.trending_github_discovered || []).map((g: any) => `${g.name} (★${g.stars})`).join(' · ')}
+                  GitHub (read-only): {(autoPlan.trending_github_discovered || []).map((g: any) => `${g.name} (★${g.stars})`).join(' · ')}
+                </div>
+              )}
+              {(autoPlan.internet_research?.hf_models || []).length > 0 && (
+                <div className="muted mt" style={{ fontSize: 11 }}>
+                  Hugging Face models: {(autoPlan.internet_research.hf_models || []).slice(0, 4).map((m: any) => m.id).join(' · ')}
                 </div>
               )}
             </div>
@@ -833,6 +880,15 @@ export function UnifiedStoryWorkspace({
                   value={directorPack.markdown || ''}
                 />
               )}
+            </div>
+          )}
+
+          {inAppResult?.video_url && (
+            <div className="mt" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+              <video controls src={inAppResult.video_url} style={{ width: '100%', maxHeight: 280, borderRadius: 8, background: '#000' }} />
+              <div className="muted mt" style={{ fontSize: 12 }}>
+                In-App Render: <strong>{inAppResult.duration_sec}s</strong> · Role: <code>{inAppResult.asset_role}</code> · Music: <code>{inAppResult.music_mood}</code> · SFX: <code>{inAppResult.sfx_used}</code> · Audio QC: <strong>{inAppResult.audio_qc?.passed ? 'PASS' : 'CHECK'}</strong>
+              </div>
             </div>
           )}
 

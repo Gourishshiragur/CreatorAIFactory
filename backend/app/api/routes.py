@@ -2046,21 +2046,58 @@ def get_trending_narration_voices():
     return {"ok": True, "zero_budget_enforced": True, "voices": TRENDING_NARRATION_VOICES}
 
 
+@router.post("/research/dynamic")
+def dynamic_internet_research_endpoint(body: dict[str, Any]):
+    """Run live read-only multi-source internet & viral-reel research (GitHub, HF, HN, Poly Haven CC0, Wikimedia, optional YouTube)."""
+    from app.services.internet_research_engine import run_dynamic_internet_research
+    topic = str(body.get("topic") or body.get("prompt") or "").strip()
+    if not topic:
+        raise HTTPException(status_code=400, detail="topic is required.")
+    return run_dynamic_internet_research(
+        topic=topic,
+        category=str(body.get("category") or ""),
+        style_mode=str(body.get("style_mode") or ""),
+        language=str(body.get("language") or "hi"),
+        enable_network=bool(body.get("enable_network", True)),
+    )
+
+
 @router.post("/production/auto-direct")
 def auto_direct_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
-    """One-topic autonomous setup: picks category, >=3min plan, AgX lighting, trending free voice, CC0 assets & GitHub stack."""
+    """Research-first one-topic setup: runs live internet & viral-reel research, honors 2D/3D/clay/cinematic intent, picks AgX lighting & voices."""
     from app.services.auto_director import auto_direct_topic
     res = auto_direct_topic(
         topic=str(body.get("topic") or body.get("prompt") or ""),
         title=str(body.get("title") or ""),
         category=str(body.get("category") or ""),
         language=str(body.get("language") or ""),
+        style_mode=str(body.get("style_mode") or ""),
         auto_fetch_cc0=bool(body.get("auto_fetch_cc0", True)),
-        probe_github=bool(body.get("probe_github", False)),
+        probe_github=bool(body.get("probe_github", True)),
+        enable_network=bool(body.get("enable_network", True)),
         db=db,
     )
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=res.get("error", "Auto-direct failed."))
+    return res
+
+
+@router.post("/projects/{project_id}/produce-cinematic")
+def produce_cinematic_in_app_endpoint(project_id: str, body: dict[str, Any] | None = None, db: Session = Depends(get_db)):
+    """1-click IN-APP production: research -> voice -> original music/SFX -> 4-bus mix -> animated assembly -> FFprobe QC."""
+    from app.services.cinematic_compositor import produce_cinematic_project_in_app
+    proj = db.query(ContentProject).filter(ContentProject.id == project_id).first()
+    if not proj:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    payload = body or {}
+    res = produce_cinematic_project_in_app(
+        db=db,
+        project=proj,
+        enable_network_research=bool(payload.get("enable_network_research", True)),
+        allow_local_voice_fallback=bool(payload.get("allow_local_voice_fallback", True)),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "In-app production failed."))
     return res
 
 
