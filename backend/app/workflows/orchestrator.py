@@ -103,6 +103,26 @@ class CAIFOrchestrator:
                         (3, "animation_2d", "Local 2D Procedural Rig"),
                     ]
 
+                # Director & Producer strict template gate — NEVER silently downgrade mismatched engines!
+                orch_agent = AGENT_MAP["lead_orchestrator"]
+                sample_meta = ctx.state.get("sample_meta") if isinstance(ctx.state.get("sample_meta"), dict) else None
+                filtered_plan = []
+                gate_rejections: list[str] = []
+                for tier_num, agent_key, label in plan_order:
+                    gate = orch_agent.review_template_before_full_render(payload, agent_key, ctx=ctx, sample_meta=sample_meta)
+                    if gate["approved"]:
+                        filtered_plan.append((tier_num, agent_key, label))
+                    else:
+                        gate_rejections.append(gate["reason"])
+                if not filtered_plan:
+                    return {
+                        "ok": False,
+                        "waiting": True,
+                        "error": " | ".join(gate_rejections) or "Director/Producer gate rejected mismatched template.",
+                        "output": {"blocked_by": "director_producer_gate", "rejections": gate_rejections, "hybrid_route": route_dec},
+                    }
+                plan_order = filtered_plan
+
                 reasons: list[str] = []
                 for tier_num, agent_key, label in plan_order:
                     if progress_cb:
@@ -124,6 +144,17 @@ class CAIFOrchestrator:
                         ctx.state["scene_clips"] = []
                     reasons.append(f"{label}: {res.error[:140]}")
                 return {"ok": False, "waiting": False, "error": " | ".join(reasons), "output": {"fallback_reasons": reasons, "hybrid_route": route_dec}}
+            # Director & Producer gate before ANY explicit video-generation step runs!
+            if step_key in ("animation_2d", "animation_3d", "ai_video_gen"):
+                sample_meta = ctx.state.get("sample_meta") if isinstance(ctx.state.get("sample_meta"), dict) else None
+                gate = AGENT_MAP["lead_orchestrator"].review_template_before_full_render(payload, step_key, ctx=ctx, sample_meta=sample_meta)
+                if not gate["approved"]:
+                    return {
+                        "ok": False,
+                        "waiting": True,
+                        "error": gate["reason"],
+                        "output": {"blocked_by": "director_producer_gate", "gate": gate},
+                    }
             agent = AGENT_MAP[step_key]
             idx = steps.index(step_key)
             if progress_cb:

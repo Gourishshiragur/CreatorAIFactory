@@ -103,6 +103,25 @@ class LeadOrchestratorAgent(BaseAgent):
             ctx.state["planned_duration_sec"] = dp["recommended_duration_sec"]
         return dp
 
+    def review_template_before_full_render(
+        self,
+        payload: dict[str, Any],
+        selected_engine: str,
+        ctx: AgentContext | None = None,
+        sample_meta: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Director & Producer gate: auto-approve full video render ONLY if template matches requested style."""
+        from app.services.hybrid_animation_router import HybridAnimationRouter
+
+        report = HybridAnimationRouter().director_producer_gate(
+            payload=payload,
+            selected_engine=selected_engine,
+            sample_meta=sample_meta,
+        )
+        if ctx is not None:
+            ctx.state["director_gate_report"] = report
+        return report
+
     def execute(self, payload: dict[str, Any], ctx: AgentContext) -> AgentResult:
         res = get_system_resources()
         goal = str(payload.get("goal") or payload.get("topic") or "Create original video")

@@ -119,6 +119,136 @@ class HybridAnimationRouter:
     def __init__(self) -> None:
         self.cfg = get_settings()
 
+    # ------------------------------------------------------------------
+    # DIRECTOR / PRODUCER STRICT TEMPLATE & STYLE AUTO-APPROVAL GATE
+    # ------------------------------------------------------------------
+
+    STYLE_COMPATIBLE_ENGINES: dict[str, set[str]] = {
+        "realistic_human_ai": {
+            "ai_video_gen", "ai_video_cloud", "hf_zerogpu", "hf_wan21_fast_i2v",
+            "ltx_2_turbo", "ltx_video_distilled", "colab_wan", "wan22_i2v",
+        },
+        "claymation_3d": {
+            "ai_video_gen", "ai_video_cloud", "blender_clay_3d",
+            "hf_zerogpu", "hf_wan21_fast_i2v", "ltx_2_turbo", "ltx_video_distilled",
+        },
+        "stylized_3d": {
+            "animation_3d", "blender_bpy", "3d_blender",
+            "ai_video_gen", "ai_video_cloud", "ltx_2_turbo", "ltx_video_distilled",
+        },
+        "animation_2d": {
+            "animation_2d", "2d_procedural",
+            "ai_video_gen", "ai_video_cloud", "ltx_2_turbo", "ltx_video_distilled",
+        },
+    }
+
+    @staticmethod
+    def infer_requested_style(payload: dict[str, Any]) -> str:
+        """Infer the exact requested visual style without silently downgrading."""
+        explicit_style = str(payload.get("visual_style") or "").strip().lower()
+        explicit_mode = str(payload.get("animation_mode") or "").strip().lower()
+        text_ctx = " ".join(
+            str(payload.get(k) or "") for k in ("title", "topic", "prompt", "screenplay_text")
+        ).lower()
+        combined = f"{explicit_style} {explicit_mode} {text_ctx}"
+
+        # Explicit style hints take priority
+        if any(k in explicit_style for k in ("clay", "stop_motion", "stop-motion", "plasticine")):
+            return "claymation_3d"
+        if any(k in explicit_style for k in ("realistic", "live_action", "live-action", "photoreal", "human_ai")):
+            return "realistic_human_ai"
+        if explicit_style in ("2d", "2d_anime", "anime", "cartoon_2d", "2d_cartoon", "illustrated"):
+            return "animation_2d"
+        if explicit_style in ("3d", "stylized_3d", "stylised_3d", "blender_3d", "pixar_3d"):
+            return "stylized_3d"
+
+        # Natural-language prompt intent
+        if any(k in combined for k in ("claymation", "clay motion", "stop-motion", "stop motion", "plasticine", "aardman")):
+            return "claymation_3d"
+        if any(k in combined for k in ("real human", "realistic human", "live-action", "live action", "photorealistic", "arri alexa", "35mm anamorphic", "no cartoon", "not cartoon")):
+            return "realistic_human_ai"
+        if any(k in combined for k in ("2d anime", "2d cartoon", "2d animation", "shinkai", "hand-drawn", "2d_procedural")):
+            return "animation_2d"
+        if any(k in combined for k in ("3d animation", "blender 3d", "pixar", "stylised 3d", "stylized 3d", "blender_bpy", "3d_blender")):
+            return "stylized_3d"
+
+        # Category/mode fallback
+        if explicit_mode in ("ai_video_cloud", "ai_video_gen"):
+            return "realistic_human_ai"
+        if explicit_mode in ("blender_bpy", "3d_blender", "animation_3d"):
+            return "stylized_3d"
+        if explicit_mode in ("2d_procedural", "animation_2d"):
+            return "animation_2d"
+        cat_id = str(payload.get("category") or "").lower()
+        if CATEGORY_REQUIREMENTS.get(cat_id, {}).get("requires_realistic_humans"):
+            return "realistic_human_ai"
+        if cat_id in ("data_engineering", "technology"):
+            return "animation_2d"
+        return "stylized_3d"
+
+    def director_producer_gate(
+        self,
+        payload: dict[str, Any],
+        selected_engine: str,
+        sample_meta: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Auto-approve ONLY when the template/engine & sample match the user's requested style.
+
+        Never silently substitutes 2D cartoons, primitive Blender mannequins, or static slideshows
+        for requested realistic human AI video, claymation, 3D, or 2D animation.
+        """
+        requested_style = self.infer_requested_style(payload)
+        eng = (selected_engine or "").strip().lower()
+        allowed = self.STYLE_COMPATIBLE_ENGINES.get(requested_style, set())
+        defects: list[str] = []
+
+        if eng in ("static_image_slideshow", "slideshow", "ken_burns"):
+            defects.append("Static image slideshow is NEVER auto-approved as animated or cinematic video.")
+        elif eng not in allowed:
+            defects.append(
+                f"Style mismatch: requested '{requested_style}', but engine '{eng}' only produces a different format "
+                f"(allowed: {sorted(allowed)})."
+            )
+
+        # Optional pre-production short sample checks (when sample has already been rendered)
+        if sample_meta:
+            if sample_meta.get("is_static_slideshow") is True:
+                defects.append("Sample video failed motion gate: detected as static slideshow.")
+            ms = sample_meta.get("motion_score")
+            if ms is not None and float(ms) < 2.0:
+                defects.append(f"Sample motion_score={float(ms):.2f} is below minimum threshold 2.0.")
+            if sample_meta.get("clipping_risk") is True:
+                defects.append("Sample audio failed clipping check.")
+            if sample_meta.get("posture_qa_passed") is False:
+                defects.append("Sample character posture/walk/grip QA failed.")
+            sample_style = str(sample_meta.get("rendered_style") or "").strip().lower()
+            if sample_style and sample_style != requested_style:
+                defects.append(f"Sample rendered style '{sample_style}' does not match requested '{requested_style}'.")
+
+        approved = len(defects) == 0
+        alternatives = {
+            "realistic_human_ai": ["Wait for free HF ZeroGPU / Colab Wan/LTX quota window", "Import own native AI clips"],
+            "claymation_3d": ["Run clay-style-locked AI video (LTX-2-TURBO / Wan)", "Use Blender clay_3d rig (not flat 2D)"],
+            "stylized_3d": ["Use Blender 3D (blender_bpy / stylized_3d rig)", "Use 3D-style-locked AI video"],
+            "animation_2d": ["Use 2D animated rig (animation_2d)", "Use Shinkai/2D-style-locked I2V (LTX-2-TURBO)"],
+        }.get(requested_style, [])
+
+        return {
+            "approved": approved,
+            "decision": "auto_approved" if approved else "rejected_hold_for_match",
+            "requested_style": requested_style,
+            "selected_engine": eng,
+            "allowed_engines": sorted(allowed),
+            "defects": defects,
+            "alternatives": alternatives if not approved else [],
+            "reason": (
+                f"Director/Producer AUTO-APPROVED: '{eng}' strictly matches requested style '{requested_style}'."
+                if approved
+                else f"Director/Producer HELD before full render: {'; '.join(defects)}"
+            ),
+            "zero_budget_enforced": True,
+        }
+
     def benchmark_local_workloads(self, run_probe: bool = True) -> dict[str, Any]:
         """Measure actual local laptop capabilities & latency for all 10 production workloads."""
         hw = get_system_resources()

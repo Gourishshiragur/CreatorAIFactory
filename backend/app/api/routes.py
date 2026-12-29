@@ -2286,6 +2286,20 @@ def auto_direct_endpoint(body: dict[str, Any], db: Session = Depends(get_db)):
     return res
 
 
+@router.post("/production/director-gate-check")
+def director_gate_check(body: dict[str, Any]):
+    """Pre-production Director/Producer check: auto-approves ONLY when template matches requested style."""
+    from app.agents.registry import AGENT_MAP
+    payload = dict(body.get("payload") or body)
+    selected_engine = str(body.get("selected_engine") or payload.get("animation_mode") or "ai_video_gen")
+    sample_meta = body.get("sample_meta") if isinstance(body.get("sample_meta"), dict) else None
+    return AGENT_MAP["lead_orchestrator"].review_template_before_full_render(
+        payload=payload,
+        selected_engine=selected_engine,
+        sample_meta=sample_meta,
+    )
+
+
 @router.post("/projects/{project_id}/produce-cinematic")
 def produce_cinematic_in_app_endpoint(project_id: str, body: dict[str, Any] | None = None, db: Session = Depends(get_db)):
     """1-click IN-APP production: research -> voice -> original music/SFX -> 4-bus mix -> animated assembly -> FFprobe QC."""
