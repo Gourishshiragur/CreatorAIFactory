@@ -50,6 +50,13 @@ export function CharactersGalleryPanel({ onOpenArchive }: { onOpenArchive: () =>
         </div>
       </div>
 
+      {/* Honest Quality Note */}
+      <div className="card" style={{ borderColor: 'rgba(56,189,248,0.4)', background: 'rgba(56,189,248,0.06)' }}>
+        <div style={{ fontSize: 12.5 }}>
+          <strong>Exact Character Identity Targets (Your Reference Board):</strong> Each style card below leads with the <strong>exact cropped hero portrait, 4 expressions, and front/back standing panels</strong> from your Rish &amp; Ved reference image (preserving real hair strands, beards, eyes, and realistic faces). Local Blender CPU meshes remain available inside each card under <em>&ldquo;Local CPU Rig Prototype&rdquo;</em> — they are used for rigging/pose tests, not presented as final photoreal faces.
+        </div>
+      </div>
+
       {/* Permanent Characters: Rish & Ved × 4 Styles */}
       {CHARACTERS.map((ch) => (
         <div key={ch.id} className="card">
@@ -62,50 +69,80 @@ export function CharactersGalleryPanel({ onOpenArchive }: { onOpenArchive: () =>
                 ID: <code>{ch.id}</code> · {ch.desc}
               </p>
             </div>
-            <span className="badge ok">4 / 4 Styles Ready</span>
+            <span className="badge ok">4 / 4 Exact Refs Ready</span>
           </div>
 
           <div className="grid-2 mt" style={{ gap: 12 }}>
             {STYLES.map((st) => {
               const base = `/media-files/character_previews/${ch.prefix}_${st.key}`;
+              const exactBase = `/media-files/character_previews/exact_ref`;
               return (
                 <div key={st.key} className="card" style={{ background: 'var(--surface-2)', padding: 12, display: 'grid', gap: 8 }}>
                   <div className="row" style={{ justifyContent: 'space-between' }}>
                     <strong>{st.label}</strong>
-                    <span className="badge info">{st.hasTurntable ? '3D + Turntable' : '2D Layers + Visemes'}</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                    <img
-                      src={`${base}_front.png`}
-                      alt={`${ch.name} ${st.label} front`}
-                      style={{ width: '100%', borderRadius: 6, objectFit: 'cover', background: '#0f172a', maxHeight: 190 }}
-                    />
-                    <img
-                      src={`${base}_three_quarter.png`}
-                      alt={`${ch.name} ${st.label} three quarter`}
-                      style={{ width: '100%', borderRadius: 6, objectFit: 'cover', background: '#0f172a', maxHeight: 190 }}
-                    />
+                    <span className="badge ok">Exact Identity Target</span>
                   </div>
                   <img
-                    src={`${base}_expression_sheet.png`}
-                    alt={`${ch.name} ${st.label} expressions`}
+                    src={`${exactBase}/${st.key}_hero_pair.jpg`}
+                    alt={`${ch.name} ${st.label} exact reference portrait`}
+                    style={{ width: '100%', borderRadius: 6, objectFit: 'contain', background: '#0f172a', maxHeight: 220 }}
+                  />
+                  <img
+                    src={`${exactBase}/${ch.prefix}_${st.key}_exact_expr.jpg`}
+                    alt={`${ch.name} ${st.label} exact expressions`}
                     style={{ width: '100%', borderRadius: 6, background: '#0f172a' }}
                   />
-                  {st.hasViseme && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <img
-                      src={`${base}_mouth_viseme_sheet.png`}
-                      alt={`${ch.name} mouth visemes`}
-                      style={{ width: '100%', borderRadius: 6, background: '#0f172a' }}
+                      src={`${exactBase}/${st.key}_fullbody_front.jpg`}
+                      alt={`${ch.name} ${st.label} full body front`}
+                      style={{ width: '100%', borderRadius: 6, objectFit: 'contain', background: '#0f172a', maxHeight: 210 }}
                     />
-                  )}
-                  {st.hasTurntable && (
-                    <video
-                      src={`${base}_turntable.mp4`}
-                      controls
-                      preload="metadata"
-                      style={{ width: '100%', borderRadius: 6, background: '#000', maxHeight: 190 }}
+                    <img
+                      src={`${exactBase}/${st.key}_fullbody_back.jpg`}
+                      alt={`${ch.name} ${st.label} full body back`}
+                      style={{ width: '100%', borderRadius: 6, objectFit: 'contain', background: '#0f172a', maxHeight: 210 }}
                     />
-                  )}
+                  </div>
+                  <details style={{ marginTop: 4 }}>
+                    <summary style={{ cursor: 'pointer', fontSize: 11.5, color: 'var(--muted)' }}>
+                      Local CPU Rig Prototype ({st.hasTurntable ? 'Blender 5.3 Mesh + Turntable' : '2D Layers + Visemes'} — lower face/hair detail)
+                    </summary>
+                    <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <img
+                          src={`${base}_front.png`}
+                          alt={`${ch.name} ${st.label} local rig front`}
+                          style={{ width: '100%', borderRadius: 6, objectFit: 'contain', background: '#0f172a', maxHeight: 190 }}
+                        />
+                        <img
+                          src={`${base}_three_quarter.png`}
+                          alt={`${ch.name} ${st.label} local rig three quarter`}
+                          style={{ width: '100%', borderRadius: 6, objectFit: 'contain', background: '#0f172a', maxHeight: 190 }}
+                        />
+                      </div>
+                      <img
+                        src={`${base}_expression_sheet.png`}
+                        alt={`${ch.name} ${st.label} local expressions`}
+                        style={{ width: '100%', borderRadius: 6, background: '#0f172a' }}
+                      />
+                      {st.hasViseme && (
+                        <img
+                          src={`${base}_mouth_viseme_sheet.png`}
+                          alt={`${ch.name} mouth visemes`}
+                          style={{ width: '100%', borderRadius: 6, background: '#0f172a' }}
+                        />
+                      )}
+                      {st.hasTurntable && (
+                        <video
+                          src={`${base}_turntable.mp4`}
+                          controls
+                          preload="metadata"
+                          style={{ width: '100%', borderRadius: 6, background: '#000', maxHeight: 190 }}
+                        />
+                      )}
+                    </div>
+                  </details>
                 </div>
               );
             })}
