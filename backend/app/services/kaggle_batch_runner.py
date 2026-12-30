@@ -143,7 +143,7 @@ def prepare_kaggle_bundle(
         line.replace("MODEL_CHOICE = 'wan22'", f"MODEL_CHOICE = '{model_choice}'")
         for line in nb["cells"][2]["source"]
     ]
-    # Adjust Cell 4 to pull mounted Kaggle dataset input automatically & write output ZIP to /kaggle/working
+    # Adjust Cell 4 to auto-discover mounted Kaggle dataset input & write output ZIP to /kaggle/working
     c4_text = "".join(nb["cells"][4]["source"])
     c4_text = c4_text.replace(
         "WORK_PACK_DIR = Path('/tmp/caif_pack')",
@@ -153,6 +153,17 @@ def prepare_kaggle_bundle(
         "OUT_DIR = Path('/tmp/caif_clips')",
         "OUT_DIR = Path('/kaggle/working/caif_clips') if Path('/kaggle/working').is_dir() else Path('/tmp/caif_clips')",
     )
+    old_find = "pack_file = (WORK_PACK_DIR / PROMPT_PACK_PATH) if (WORK_PACK_DIR / PROMPT_PACK_PATH).is_file() else Path(PROMPT_PACK_PATH)"
+    new_find = (
+        "pack_candidates = list(Path('/kaggle/input').rglob('prompt_pack.json')) if Path('/kaggle/input').is_dir() else []\n"
+        "if pack_candidates:\n"
+        "    pack_file = pack_candidates[0]\n"
+        "    WORK_PACK_DIR = pack_file.parent\n"
+        "else:\n"
+        "    pack_file = (WORK_PACK_DIR / PROMPT_PACK_PATH) if (WORK_PACK_DIR / PROMPT_PACK_PATH).is_file() else Path(PROMPT_PACK_PATH)"
+    )
+    if old_find in c4_text:
+        c4_text = c4_text.replace(old_find, new_find)
     nb["cells"][4]["source"] = c4_text.splitlines(keepends=True)
 
     # Keep only Cells 1-4 (batch mode only — never spin up tunnels on Kaggle!)
