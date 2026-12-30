@@ -371,7 +371,7 @@ class CloudVideoAdapter:
         """
         cfg = get_settings()
         from app.providers.secrets_and_policy import get_secret
-        colab_url = (os.getenv("COLAB_VIDEO_API_URL", "") or cfg.colab_video_api_url).strip()
+        colab_url = (get_secret("COLAB_VIDEO_API_URL") or os.getenv("COLAB_VIDEO_API_URL", "") or cfg.colab_video_api_url).strip()
         hf_token_set = bool((get_secret("HF_TOKEN") or cfg.hf_token or "").strip())
         nb_path = str(Path(__file__).resolve().parents[3] / "notebooks" / "caif_free_gpu_video_worker.ipynb")
 
@@ -465,6 +465,8 @@ class CloudVideoAdapter:
                 pass
 
         paid_blocked = [
+            {"id": "higgsfield_api", "reason": "Live-verified 2026-12-30: Developer API is pay-as-you-go only ($0.03-$0.25+/s video, no free credits); web free plan has 0 monthly credits & watermarks"},
+            {"id": "modal_serverless", "reason": "Live-verified 2026-12-30: Requires credit card signup verification for $30/mo starter credits (blocked by CAIF no-card ₹0 policy)"},
             {"id": "pollinations_video", "reason": "Live-verified 2026-12-30: 40/40 video models marked paid_only=True"},
             {"id": "siliconflow_video", "reason": "HTTP 401 without token; video endpoints are credit/paid"},
             {"id": "wavespeed_ai", "reason": "Starter trial credits only; paid thereafter"},
@@ -546,7 +548,8 @@ class CloudVideoAdapter:
             kind = entry.get("kind")
             pid = str(entry.get("id") or kind)
             if kind == "colab_endpoint":
-                ep = str(entry.get("endpoint") or cfg.colab_video_api_url or "").strip()
+                from app.providers.secrets_and_policy import get_secret
+                ep = str(entry.get("endpoint") or get_secret("COLAB_VIDEO_API_URL") or cfg.colab_video_api_url or "").strip()
                 if not ep:
                     attempts.append({"provider": pid, "status": "skipped_not_configured", "reason": "No COLAB_VIDEO_API_URL set (use notebooks/caif_free_gpu_video_worker.ipynb on free Kaggle T4x2 or Colab T4)."})
                     continue

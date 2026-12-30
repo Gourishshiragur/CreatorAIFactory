@@ -17,6 +17,8 @@ def test_list_free_fallback_chain_blocks_all_paid_providers():
     assert "hf_ltx_video_distilled" in chain_ids
     assert "hf_wan21_fast_i2v" in chain_ids
     blocked_ids = {b["id"] for b in info["paid_blocked"]}
+    assert "higgsfield_api" in blocked_ids
+    assert "modal_serverless" in blocked_ids
     assert "pollinations_video" in blocked_ids
     assert "replicate" in blocked_ids
     assert "fal_ai" in blocked_ids

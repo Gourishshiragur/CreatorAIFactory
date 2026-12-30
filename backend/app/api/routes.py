@@ -888,6 +888,23 @@ def cloud_video_free_chain(prefer_i2v: bool = True, db: Session = Depends(get_db
     return CloudVideoAdapter().list_free_fallback_chain(db=db, prefer_i2v=prefer_i2v)
 
 
+@router.post("/providers/cloud-video/worker-url")
+def set_cloud_video_worker_url(body: dict[str, Any]):
+    """Save a free Colab T4 / Kaggle T4x2 GPU worker URL dynamically (no restart / no .env edit)."""
+    import os
+    from app.providers.secrets_and_policy import set_provider_credentials
+
+    url = str(body.get("url") or "").strip().rstrip("/")
+    if not url:
+        raise HTTPException(status_code=400, detail="Worker URL is required (e.g. https://xxxx.trycloudflare.com).")
+    if not (url.startswith("https://") or url.startswith("http://127.0.0.1") or url.startswith("http://localhost")):
+        raise HTTPException(status_code=400, detail="Only https:// URLs or localhost/127.0.0.1 URLs are permitted.")
+    check = CloudVideoAdapter().check_endpoint_health(url)
+    set_provider_credentials("colab_open_video", {"COLAB_VIDEO_API_URL": url}, enabled=True)
+    os.environ["COLAB_VIDEO_API_URL"] = url
+    return {"ok": True, "url": url, "health": check, "saved_to": "encrypted_store"}
+
+
 @router.post("/providers/cloud-video/generate-clip")
 def cloud_video_generate_clip(body: dict[str, Any], db: Session = Depends(get_db)):
     cfg = get_settings()

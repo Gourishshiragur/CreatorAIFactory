@@ -120,6 +120,14 @@ MANAGED_CREDENTIALS: dict[str, dict[str, Any]] = {
         "verified_date": VERIFICATION_DATE,
         "commercial_safe": True,
     },
+    "colab_open_video": {
+        "label": "Free Self-Hosted GPU Worker (Colab T4 / Kaggle T4x2 — Wan 2.2 / LTX / FramePack)",
+        "fields": ["COLAB_VIDEO_API_URL"],
+        "docs": "https://github.com/Wan-Video/Wan2.2",
+        "card_required": False,
+        "verified_date": VERIFICATION_DATE,
+        "commercial_safe": True,
+    },
 }
 
 
