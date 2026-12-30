@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import importlib.util
 import logging
 import time
 from typing import Any
+
+
+def _module_installed(name: str) -> bool:
+    return importlib.util.find_spec(name) is not None
 
 import httpx
 from sqlalchemy.orm import Session
@@ -382,7 +387,10 @@ def get_provider_catalog(db: Session | None = None) -> list[ProviderDescriptor]:
         ProviderDescriptor("piper_tts_hindi", "Piper TTS Hindi (hi_IN ONNX — rohan/priyamvada)", "tts", "local_oss", False, False, True, (cfg.storage_dir / "models" / "piper" / "hi_IN-rohan-medium.onnx").is_file(), "available" if (cfg.storage_dir / "models" / "piper" / "hi_IN-rohan-medium.onnx").is_file() else "not_configured", None, "MIT License (commercial-safe), ~60 MB ONNX, fast Windows x64 CPU! Supports man, girl, PA announcer & eerie whisper voice shaping.", "https://huggingface.co/rhasspy/piper-voices", "" if (cfg.storage_dir / "models" / "piper" / "hi_IN-rohan-medium.onnx").is_file() else "Download hi_IN-rohan-medium.onnx into storage/models/piper/."),
         ProviderDescriptor("indic_f5_oss", "IndicF5 / F5-TTS (Zero-Shot Cloning)", "tts", "local_oss", False, False, False, False, "hardware_blocked", None, "Higher naturalness for Indian languages; slow diffusion inference on CPU-only laptop.", "https://github.com/SWivid/F5-TTS", "Best run on external GPU; too slow for long stories on UHD 620 CPU."),
         ProviderDescriptor("laps_diff_hindi_svs", "LAPS-Diff / OpenVPI DiffSinger (Hindi SVS)", "singing", "local_oss", False, False, False, False, "hardware_blocked", None, "Research Hindi singing synthesis (schwa deletion/melismas); heavy diffusion steps on CPU without CUDA.", "https://github.com/openvpi/DiffSinger", "Slow on CPU-only hardware; requires trained Hindi voicebank."),
-        ProviderDescriptor("kokoro_onnx", "Kokoro-82M ONNX (Local TTS)", "tts", "local_oss", False, False, True, False, "not_configured", None, "Apache-2.0 neural CPU TTS (~300 MB model). Install kokoro-onnx + weights when ready.", "https://github.com/hexgrad/kokoro", "Optional package/model weights not yet downloaded (saves disk/RAM)."),
+        ProviderDescriptor("kokoro_onnx", "Kokoro-82M ONNX (Local TTS — 54 voices incl. 4 Hindi)", "tts", "local_oss", False, False, True, (cfg.storage_dir / "models" / "kokoro" / "kokoro-v1.0.onnx").is_file() and (cfg.storage_dir / "models" / "kokoro" / "voices-v1.0.bin").is_file(), "available" if ((cfg.storage_dir / "models" / "kokoro" / "kokoro-v1.0.onnx").is_file() and (cfg.storage_dir / "models" / "kokoro" / "voices-v1.0.bin").is_file()) else "not_configured", None, "Apache-2.0 neural CPU TTS (353.7 MB local ONNX, 54 voices including Hindi hf_alpha/hf_beta/hm_omega/hm_psi). Verified offline.", "https://github.com/hexgrad/kokoro", "" if (cfg.storage_dir / "models" / "kokoro" / "kokoro-v1.0.onnx").is_file() else "Download kokoro-v1.0.onnx + voices-v1.0.bin into storage/models/kokoro/."),
+        ProviderDescriptor("manim_ce", "Manim CE 0.22 (Animated Tech/DE Diagrams + Pango)", "video", "local_oss", False, False, True, _module_installed("manim"), "available" if _module_installed("manim") else "not_configured", None, "MIT License. Broadcast-style animated Bronze/Silver/Gold pipelines & math diagrams on CPU (includes ManimPango 0.7.1 + pycairo 1.29).", "https://github.com/ManimCommunity/manim", "" if _module_installed("manim") else "pip install manim"),
+        ProviderDescriptor("uharfbuzz_shaper", "HarfBuzz Text Shaper (uharfbuzz — Devanagari/Hindi)", "utility", "local_oss", False, False, True, _module_installed("uharfbuzz"), "available" if _module_installed("uharfbuzz") else "not_configured", None, "Old-MIT License. Proper Devanagari/Hindi conjunct shaping engine alongside ManimPango.", "https://github.com/harfbuzz/uharfbuzz", "" if _module_installed("uharfbuzz") else "pip install uharfbuzz"),
+        ProviderDescriptor("yt_dlp_research", "yt-dlp (Public YouTube Metadata Research)", "trends", "local_oss", False, False, True, _module_installed("yt_dlp"), "available" if _module_installed("yt_dlp") else "not_configured", None, "Unlicense. Public metadata inspection for Shorts Trend Research (no copyrighted video downloads or bypassing).", "https://github.com/yt-dlp/yt-dlp", "" if _module_installed("yt_dlp") else "pip install yt-dlp"),
         ProviderDescriptor("edge_tts_unofficial", "edge-tts (Unofficial Edge Endpoint)", "tts", "unofficial_avoid", False, False, False, False, "disabled_policy", 0, "Unofficial consumer endpoint — ToS & sudden breakage risk.", "N/A", "Disabled by policy: unofficial endpoint."),
         ProviderDescriptor("elevenlabs_free", "ElevenLabs Free Tier", "tts", "limited_free", False, False, False, False, "disabled_policy", 0, "Non-commercial only + mandatory attribution on free tier.", "https://elevenlabs.io", "Disabled for monetized/production channels under licensing policy."),
         # --- Music & SFX ---

@@ -1845,7 +1845,10 @@ def list_voices(refresh: bool = Query(False)):
             "girl": "hi_IN-priyamvada-medium (pitch-raised child shaping)",
             "supernatural": "hi_IN-rohan-medium (lowered + eerie echo)",
         } if hi_ready else {},
-        "kokoro_onnx_installed": False,
+        "kokoro_onnx_installed": bool(
+            (get_settings().storage_dir / "models" / "kokoro" / "kokoro-v1.0.onnx").is_file()
+            and (get_settings().storage_dir / "models" / "kokoro" / "voices-v1.0.bin").is_file()
+        ),
     }
 
 
