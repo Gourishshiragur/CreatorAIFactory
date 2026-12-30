@@ -128,6 +128,14 @@ MANAGED_CREDENTIALS: dict[str, dict[str, Any]] = {
         "verified_date": VERIFICATION_DATE,
         "commercial_safe": True,
     },
+    "kaggle_batch_gpu": {
+        "label": "Kaggle Free Dual-T4 Batch GPU (~30 hrs/wk, no card, official API)",
+        "fields": ["KAGGLE_USERNAME", "KAGGLE_KEY"],
+        "docs": "https://www.kaggle.com/docs/api",
+        "card_required": False,
+        "verified_date": VERIFICATION_DATE,
+        "commercial_safe": True,
+    },
 }
 
 

@@ -905,6 +905,56 @@ def set_cloud_video_worker_url(body: dict[str, Any]):
     return {"ok": True, "url": url, "health": check, "saved_to": "encrypted_store"}
 
 
+@router.get("/providers/kaggle-batch/status")
+def kaggle_batch_status():
+    from app.services.kaggle_batch_runner import get_kaggle_status
+    return get_kaggle_status()
+
+
+@router.post("/providers/kaggle-batch/credentials")
+def kaggle_batch_save_credentials(body: dict[str, Any]):
+    """Store Kaggle API token encrypted on D: (zero password, zero C: ~/.kaggle writes)."""
+    from app.providers.secrets_and_policy import set_provider_credentials
+    from app.services.kaggle_batch_runner import get_kaggle_status
+
+    username = str(body.get("username") or "").strip()
+    key = str(body.get("key") or "").strip()
+    if not username or not key:
+        raise HTTPException(status_code=400, detail="Both 'username' and 'key' from kaggle.json are required.")
+    set_provider_credentials("kaggle_batch_gpu", {"KAGGLE_USERNAME": username, "KAGGLE_KEY": key}, enabled=True)
+    return {"ok": True, "status": get_kaggle_status()}
+
+
+@router.post("/providers/kaggle-batch/submit-autism-v2")
+def kaggle_batch_submit_autism_v2(body: dict[str, Any] | None = None):
+    """Automatically push father_autism_anime_v2 Scenes 3-7 to Free Kaggle Dual T4 via official API."""
+    from app.services.kaggle_batch_runner import submit_batch_job
+
+    cfg = get_settings()
+    pack_zip = cfg.storage_dir / "productions" / "father_autism_anime_v2" / "father_autism_anime_v2_kaggle_pack.zip"
+    if not pack_zip.is_file():
+        raise HTTPException(status_code=404, detail="Autism v2 Kaggle pack ZIP missing.")
+    model_choice = str((body or {}).get("model_choice") or "wan22")
+    return submit_batch_job(slug_base="caif-father-autism-v2", pack_zip_path=pack_zip, model_choice=model_choice)
+
+
+@router.post("/providers/kaggle-batch/status-and-fetch")
+def kaggle_batch_status_and_fetch(body: dict[str, Any]):
+    """Poll Kaggle batch kernel status & auto-download verified MP4 clips once complete."""
+    from app.services.kaggle_batch_runner import check_batch_status, download_batch_output
+
+    kernel_id = str(body.get("kernel_id") or "").strip()
+    if not kernel_id:
+        raise HTTPException(status_code=400, detail="kernel_id is required (e.g. username/caif-father-autism-v2-gpu).")
+    st = check_batch_status(kernel_id)
+    if st.get("status") == "complete":
+        cfg = get_settings()
+        dest = cfg.storage_dir / "productions" / "father_autism_anime_v2" / "clips"
+        dl = download_batch_output(kernel_id, dest)
+        return {"ok": dl.get("ok", False), "kernel_status": st, "download": dl}
+    return {"ok": st.get("ok", False), "kernel_status": st, "download": None}
+
+
 @router.post("/providers/cloud-video/generate-clip")
 def cloud_video_generate_clip(body: dict[str, Any], db: Session = Depends(get_db)):
     cfg = get_settings()

@@ -372,10 +372,23 @@ class CloudVideoAdapter:
         cfg = get_settings()
         from app.providers.secrets_and_policy import get_secret
         colab_url = (get_secret("COLAB_VIDEO_API_URL") or os.getenv("COLAB_VIDEO_API_URL", "") or cfg.colab_video_api_url).strip()
+        kaggle_ok = bool((get_secret("KAGGLE_USERNAME") or os.getenv("KAGGLE_USERNAME", "")).strip() and (get_secret("KAGGLE_KEY") or os.getenv("KAGGLE_KEY", "")).strip())
         hf_token_set = bool((get_secret("HF_TOKEN") or cfg.hf_token or "").strip())
         nb_path = str(Path(__file__).resolve().parents[3] / "notebooks" / "caif_free_gpu_video_worker.ipynb")
 
         chain: list[dict[str, Any]] = [
+            {
+                "id": "kaggle_batch_gpu",
+                "tier": 1,
+                "kind": "kaggle_batch_api",
+                "label": "Kaggle Free Dual-T4 Automatic Batch API (~30 hrs/wk, no card, Wan 2.2 / LTX I2V)",
+                "notebook": nb_path,
+                "cost_inr": 0.0,
+                "uses_hf_zerogpu_quota": False,
+                "status": "ready" if kaggle_ok else "needs_one_time_token",
+                "setup_endpoint": "POST /api/providers/kaggle-batch/credentials",
+                "submit_endpoint": "POST /api/providers/kaggle-batch/submit-autism-v2",
+            },
             {
                 "id": "self_hosted_open_gpu",
                 "tier": 1,
@@ -547,7 +560,10 @@ class CloudVideoAdapter:
         for entry in chain:
             kind = entry.get("kind")
             pid = str(entry.get("id") or kind)
-            if kind == "colab_endpoint":
+            if kind == "kaggle_batch_api":
+                attempts.append({"provider": pid, "status": "available_async_batch" if entry.get("status") == "ready" else "skipped_needs_one_time_token", "reason": "Use POST /api/providers/kaggle-batch/submit-autism-v2 for automatic Dual-T4 batch rendering."})
+                continue
+            elif kind == "colab_endpoint":
                 from app.providers.secrets_and_policy import get_secret
                 ep = str(entry.get("endpoint") or get_secret("COLAB_VIDEO_API_URL") or cfg.colab_video_api_url or "").strip()
                 if not ep:
